@@ -1,5 +1,9 @@
 # 变更记录
 
+## 未发布
+
+- 增加 [Agent 知识分级与纠错规范](docs/knowledge/README.md)，在协作指南和 PR 模板中明确证据追溯、独立审查及负责人最终确认要求。
+
 ## v0.0.1 · 2026-12-13
 
 [工程基础里程碑](https://github.com/dx2331lxz/cloudmobile/milestone/1) · [任务 #1](https://github.com/dx2331lxz/cloudmobile/issues/1)
