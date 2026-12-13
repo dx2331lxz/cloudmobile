@@ -1,0 +1,16 @@
+# 变更记录
+
+## v0.0.1 · 2026-12-13
+
+[工程基础里程碑](https://github.com/dx2331lxz/cloudmobile/milestone/1) · [任务 #1](https://github.com/dx2331lxz/cloudmobile/issues/1)
+
+### 新增
+
+- 纳入 Android 17 的 AOSP 固定清单、参考构建脚本、预编译环境和 ARM64 JNI 探针。保留 Android 16 部署入口及应用兼容性实验。
+- 建立 C++20、CMake、Ninja 和 GoogleTest 主机测试，提供调试与内存检查预设。
+- 增加控制台和仓库回归测试、统一测试入口、GitHub Actions、Issue 和 PR 模板。
+- 记录模块边界、架构决策、开发流程、AI 协作约定、验证矩阵和版本计划。
+
+### 已知限制
+
+本次交付范围为工程基础。Android 17 完整 AOSP 构建仍受内存限制。已验证的 ARM64 探针使用 Google 自带的桥接库。自研翻译引擎尚未开发。美团与淘宝的应用兼容性限制见[项目说明](README.md)。

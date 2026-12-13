@@ -1,0 +1,38 @@
+# 贡献指南
+
+从[开发环境](docs/development/README.md)、[系统架构](docs/architecture/README.md)和[测试矩阵](docs/testing/README.md)开始。项目使用单仓库、短期分支和 PR。主分支应始终可以通过公开验证。
+
+## 从 Issue 到 PR
+
+1. 使用[任务](.github/ISSUE_TEMPLATE/task.yml)或[故障](.github/ISSUE_TEMPLATE/bug.yml)模板描述目标、非目标和可复现验收条件。关联目标里程碑。小型文档修正可直接在 PR 说明。
+2. 影响模块边界、公共接口、依赖策略或测试环境的选择，先补[技术决策记录](docs/adr/README.md)。
+3. 从最新 main 创建短期分支。常用前缀包括 `feat/`、`fix/`、`refactor/`、`docs/`、`experiment/`。Codex 使用 `codex/`。
+4. 保持每个提交目标单一。故障修复先复现，再补回归用例。不要混入无关格式化、生成文件及个人配置。
+5. 执行下列检查，按变更范围补充设备验收。检查暂存内容后推送分支，使用[PR 模板](.github/pull_request_template.md)关联 Issue。
+6. 检查最终提交的 CI 结果和差异。评审时重点核对接口、测试证据、可复现性、私有数据与回滚方式。解决阻塞问题后再合并。
+
+```bash
+git switch main
+git pull --ff-only
+git switch -c docs/testing-guide
+# 完成修改后，使用有明确路径的 git add 命令暂存文件
+build/venv/bin/python tools/check.py --lint
+git diff --cached --check
+git diff --cached --stat
+git diff --cached
+```
+
+## 代码与提交
+
+提交标题使用 Conventional Commits，例如 `test(console): cover display overrides`。常见类型有 `feat`、`fix`、`test`、`docs`、`build`、`ci`、`refactor`、`chore`。正文解释原因、限制和迁移影响。
+
+- C++20 使用仓库的 clang-format 和 clang-tidy 配置。给新目标补充构建规则和测试注册。
+- Python 用标准库 unittest。跨目录测试放在 `tests/`，模块测试就近放置，并接入 [tools/check.py](tools/check.py)。
+- 修改脚本时说明目标系统、权限、输出、资源上限和失败后的恢复路径。使用显式的设备与工作目录。
+- 引入第三方组件要记录来源、用途、版本、许可证与校验办法。不要提交 APK、私有库、签名材料、设备数据或原始日志。发现敏感内容时勿将原文贴入公开 Issue。
+
+## 版本和回退
+
+版本采用 `vMAJOR.MINOR.PATCH`。发布前核对 CMake 工程版本、[变更记录](CHANGELOG.md)、[路线图](docs/roadmap.md)和里程碑验收范围。主分支验证通过后，在该提交上创建附注标签，再核对远程标签指向和工作流结果。已发布的标签保留原指向。
+
+代码回退通过单独的还原 PR 进行。部署回退另需核对镜像和数据快照。合并或打标签不会自动部署。
