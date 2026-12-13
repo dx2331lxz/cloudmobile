@@ -1,0 +1,3 @@
+interface:
+  display_name: "CloudMobile 任务澄清"
+  short_description: "明确 CloudMobile 任务范围、权限、验收和依赖关系"

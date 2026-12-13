@@ -2,6 +2,8 @@
 
 从[开发环境](docs/development/README.md)、[系统架构](docs/architecture/README.md)和[测试矩阵](docs/testing/README.md)开始。项目使用单仓库、短期分支和 PR。主分支应始终可以通过公开验证。
 
+按[协作流程](docs/development/agent-workflow.md)分别评定决策等级和测试等级。任务中断时，按[交接模板](docs/development/handoff.md)保留已用尝试次数、证据和待确认的权限。主 Agent 在项目看板维护进度，PR 最新提交变化时重新进入审查。
+
 ## 从 Issue 到 PR
 
 1. 使用[任务](.github/ISSUE_TEMPLATE/task.yml)或[故障](.github/ISSUE_TEMPLATE/bug.yml)模板描述目标、非目标和可复现验收条件。关联目标里程碑。小型文档修正可直接在 PR 说明。

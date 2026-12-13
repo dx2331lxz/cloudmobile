@@ -1,0 +1,3 @@
+interface:
+  display_name: "CloudMobile 独立审查"
+  short_description: "独立核对 CloudMobile 变更的正确性、风险与证据"

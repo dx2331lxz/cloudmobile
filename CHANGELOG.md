@@ -3,6 +3,8 @@
 ## 未发布
 
 - 增加 [Agent 知识分级与纠错规范](docs/knowledge/README.md)，在协作指南和 PR 模板中明确证据追溯、独立审查及负责人最终确认要求。
+- 增加[分级任务流程](docs/development/agent-workflow.md)、五项项目技能和[任务交接模板](docs/development/handoff.md)。在 Issue 和 PR 中分别记录决策等级、测试等级与审查提交。
+- 增加只读知识检索及回归测试。历史观察、假设和失效记录需要显式检索。
 
 ## v0.0.1 · 2026-12-13
 

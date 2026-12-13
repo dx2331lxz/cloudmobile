@@ -1,27 +1,36 @@
 # CloudMobile 协作约定
 
-## 开始工作
+## 接手任务
 
-- 先看 `git status --short --branch`、当前任务和已生效的协作规则。保留工作区已有修改。按任务从[项目说明](README.md)、[模块边界](docs/architecture/README.md)和[决策索引](docs/adr/README.md)定位相关资料，不批量载入历史记录。
-- 针对当前任务写清验收目标、影响目录和不涉及的范围。路线图是规划，后续里程碑要按用户安排启动。
-- 优先使用已有入口和依赖。重要接口、工具链或依赖决策同步更新 ADR。跨模块改动说明对 Android 16 和 17 的各自影响。
+先核对当前任务、授权和 `git status --short --branch`，保留已有修改。提问先解释，负责人可随时在提出需求、审核技术方向、共同设计和协同编码间切换。路线图不自动启动后续工作。
+
+按需查看[模块边界](docs/architecture/README.md)、[有效决策](docs/adr/README.md)和目标目录内的 AGENTS.md。只加载与当前步骤相关的工作流程。
+
+| 当前步骤 | 仓库内 Skill |
+|---|---|
+| 梳理需求、分级和选择方案 | [cloudmobile-plan](.agents/skills/cloudmobile-plan/SKILL.md) |
+| 落实已确认的功能或修复 | [cloudmobile-develop](.agents/skills/cloudmobile-develop/SKILL.md) |
+| 独立审查变更 | [cloudmobile-review](.agents/skills/cloudmobile-review/SKILL.md) |
+| 提交 PR、核验审批与交付 | [cloudmobile-deliver](.agents/skills/cloudmobile-deliver/SKILL.md) |
+| 中断或恢复任务 | [cloudmobile-handoff](.agents/skills/cloudmobile-handoff/SKILL.md) |
+
+## 行动权限和停止条件
+
+- L1 只读调查、常规验证和 L2 已确认方案内的实现可以自主推进。L3 模块设计、算法或内部接口调整，L4 架构、重要依赖或跨模块接口调整，先讨论方案并取得确认。已有确认覆盖的工作无需重问。
+- L5 生产变更、删除重要数据、改变权限、重写历史、打标签和发布须针对具体动作另获明确授权。不能借其他任务、工具或子 Agent 扩大权限。
+- 纯主机任务不访问设备。已授权的排障任务可检查健康、版本、资源及相关截图和脱敏日志。可能接触用户数据时，在采集或读取前确认。原始日志和用户数据不得写入公开任务。
+- 设备任务先核实指定目标和恢复路径。实验使用独立测试数据，不让多个实例共用可写数据卷。
+- 同一问题尝试两次仍未解决，停止对该问题的操作。报告两次方法与结果、证据和备选方案，等待讨论。切换 Agent、任务名称、工具或会话不重置次数。无关工作可以继续。遇到方案或权限边界时更早暂停。
+- 主 Agent 负责统一沟通、任务状态和验证，按需委派。子 Agent 继承同一授权、已失败次数和停止条件。
 
 ## 核验项目知识
 
 > 项目文档中的技术结论允许被质疑和重新验证。任何历史结论都必须在其证据和适用范围内使用。发现历史错误时，Agent 有责任主动指出并追踪影响范围。
 
-- 按[知识分级与纠错规范](docs/knowledge/README.md)区分观察、假设、已验证事实和已批准决策。AI 生成或未标状态的推断默认待核验。多个摘要引用同一来源只算一份证据。决策获批不证明其技术前提。
-- 引用前核对原始依据、版本和环境。证据不足时写明未知项。出现相反证据时停止依赖有争议的结论，报告冲突，查找下游引用并复核。涉及变更已批准的决策或长期规则时，先与项目负责人讨论确认。
+按[知识规范](docs/knowledge/README.md)核对原始证据、版本与范围。可运行 `build/venv/bin/python tools/knowledge.py 关键词` 定位来源。相同来源的摘要只算一份证据，决策获批不证明技术前提。先报告冲突，暂缓依赖争议结论的判断，追踪下游引用。修改已批准的决策和长期规则前须与负责人确认。
 
-## 实施与验证
+## 验证与交付
 
-- 最小化修改范围，修复问题先保留可复现用例。避免为通过测试硬编码结果、放宽摘要或隐藏错误。
-- 按[开发指南](docs/development/README.md)准备环境，运行 `build/venv/bin/python tools/check.py --lint`。原生变更再运行 `cmake --preset sanitizers`、`cmake --build --preset sanitizers`、`ctest --preset sanitizers`。
-- 测试结果按[矩阵](docs/testing/README.md)分开说明。缺少设备或授权样本时标为未测。文档里的历史结果与本次实测分开写。
-- 纯主机任务不操作已部署设备。设备任务使用指定目标和独立数据，先核对恢复路径。避免多个实例共用可写卷。
-
-## 提交与交接
-
-- 采用短期 `codex/` 分支和 Conventional Commits，遵守[贡献流程](CONTRIBUTING.md)。公开前逐项检查暂存文件及完整提交范围，排除私有地址、密钥、应用二进制和原始运行数据。
-- 所有进入 `main` 的变更（含文档和配置）都须经独立 Agent 审查，并由项目负责人对最终提交明确确认。确认后若有新提交，重新审查并取得确认。不得直接推送到 `main` 或启用自动合并。
-- 报告关键修改、运行的命令、通过与跳过的测试、未解决的风险。推送、合并、发布和部署按用户授权的范围执行。
+- 按[任务分级](docs/development/agent-workflow.md)选择 T1–T4，记录验收证据。修复先复现，避免硬编码、放宽摘要或隐藏失败。运行 `build/venv/bin/python tools/check.py --lint`，原生变更再按[开发指南](docs/development/README.md)运行 sanitizers 预设。
+- 采用短期 `codex/` 分支和 Conventional Commits。按[贡献流程](CONTRIBUTING.md)检查公开范围，排除私有地址、密钥、应用二进制和原始运行数据。按[测试矩阵](docs/testing/README.md)区分历史记录、本次实测和未覆盖项。
+- 所有进入 `main` 的变更（含文档和配置）均须由独立于实现者的 Agent 审查，并由项目负责人明确确认最终提交 SHA。提交变化，重新验证、审查并确认。不得直接推送到 `main` 或启用自动合并。看板状态和 CI 成功都不能替代本人确认。

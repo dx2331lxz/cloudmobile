@@ -1,0 +1,42 @@
+# Each entry points to a maintained source. Keep observations out of the current set.
+- id: ADR-0001
+  topic: 单仓库与外部工作区
+  status: APPROVED
+  scope: 代码、上游源码、私有输入和生成物的存储边界
+  source: docs/adr/0001-repository.md
+- id: ADR-0002
+  topic: C++20 主机测试
+  status: APPROVED
+  scope: CMake、CTest、GoogleTest 和工具链选择
+  source: docs/adr/0002-host-tests.md
+- id: ADR-0003
+  topic: 验证环境分层
+  status: APPROVED
+  scope: 公开 CI、私有输入和设备验收
+  source: docs/adr/0003-validation.md
+- id: ADR-0004
+  topic: 知识治理
+  status: APPROVED
+  scope: 观察、推测、决策与历史错误纠正
+  source: docs/adr/0004-knowledge.md
+- id: ADR-0005
+  topic: Agent 分级协作与版本确认
+  status: APPROVED
+  scope: 负责人参与、权限与测试分级、任务交接和最终提交确认
+  source: docs/adr/0005-agent-workflow.md
+- id: AOSP-LOCK-001
+  topic: AOSP 17 QPR2 固定清单
+  status: VERIFIED
+  scope: 仅核对该 XML 文件与已记录摘要的一致性，不涉及下载、构建或设备
+  source: aosp/android-17.0.0_r2.xml
+  sha256: aad9bc2e6687c025a5ba582506fac507fa05a88306f913c2787092f5404bc45f
+- id: AOSP-OBS-001
+  topic: AOSP 内存不足 OOM
+  status: OBSERVED
+  scope: 2026-12-13 的两次 20 GiB 容器实验，原始日志未公开
+  source: docs/knowledge/README.md
+- id: PROBE-OBS-001
+  topic: Android 17 ARM64 JNI 探针
+  status: OBSERVED
+  scope: 2026-12-13 的预编译镜像 CP41.260831.015，Google Native Bridge
+  source: prebuilt17/README.md
