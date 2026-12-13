@@ -16,6 +16,31 @@ body:
       description: 涉及哪些模块？这次明确推迟哪些工作？
     validations:
       required: true
+  - type: dropdown
+    id: decision
+    attributes:
+      label: 建议决策等级
+      description: 按实际变更范围复核。选项不能代替授权。
+      options:
+        - L1 只读调查和验证
+        - L2 已确认范围内的实现
+        - L3 算法或模块设计
+        - L4 架构、依赖或跨模块契约
+        - L5 高影响操作
+  - type: dropdown
+    id: testing
+    attributes:
+      label: 建议测试等级
+      options:
+        - T1 文档和配置检查
+        - T2 测试驱动开发与回归
+        - T3 独立测试与集成验证
+        - T4 原生差分、边界与异常验证
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依赖与阻塞
+      description: 标明模块、建议优先级（P0 最高至 P3）、关联任务和解除阻塞的条件。请勿写入凭据或个人信息。
   - type: textarea
     id: plan
     attributes:

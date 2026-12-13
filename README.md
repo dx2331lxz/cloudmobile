@@ -2,7 +2,7 @@
 
 CloudMobile 在 x86_64 Linux 上运行 Android 参考环境，通过浏览器操作设备，并记录 ARM64 应用与真机之间的行为差异。
 
-**v0.0.1 · 工程基础**　[变更记录](CHANGELOG.md) · [研发路线](docs/roadmap.md) · [CI 记录](https://github.com/dx2331lxz/cloudmobile/actions/workflows/ci.yml)
+**最近发布的版本为 [v0.0.1](https://github.com/dx2331lxz/cloudmobile/tree/v0.0.1)**　[变更记录](CHANGELOG.md) · [研发路线](docs/roadmap.md) · [CI 记录](https://github.com/dx2331lxz/cloudmobile/actions/workflows/ci.yml)
 
 | 入口 | 当前能力 |
 |---|---|
@@ -23,9 +23,11 @@ build/venv/bin/python -m pip install -r tools/requirements-test.txt
 build/venv/bin/python tools/check.py --lint
 ```
 
-首次构建会获取并校验 GoogleTest。公开检查应通过 23 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
+首次构建会获取并校验 GoogleTest。公开检查应通过 30 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
 
 开发前请阅读[模块边界](docs/architecture/README.md)、[技术决策](docs/adr/README.md)、[贡献流程](CONTRIBUTING.md)和 [AI 协作约定](AGENTS.md)。项目尚未指定统一的开源许可证。第三方依赖与系统镜像保留各自的许可条件。
+
+接手任务时按[协作流程](docs/development/agent-workflow.md)核对权限和测试范围，使用[交接模板](docs/development/handoff.md)保留阻塞记录。可用 `build/venv/bin/python tools/knowledge.py 关键词` 搜索[知识索引](docs/knowledge/README.md)。
 
 ## Android 16 对照环境
 
