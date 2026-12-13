@@ -5,11 +5,11 @@
 ## 从 Issue 到 PR
 
 1. 使用[任务](.github/ISSUE_TEMPLATE/task.yml)或[故障](.github/ISSUE_TEMPLATE/bug.yml)模板描述目标、非目标和可复现验收条件。关联目标里程碑。小型文档修正可直接在 PR 说明。
-2. 影响模块边界、公共接口、依赖策略或测试环境的选择，先补[技术决策记录](docs/adr/README.md)。
+2. 影响模块边界、公共接口、依赖策略或测试环境的选择，先补[技术决策记录](docs/adr/README.md)。新增、引用或纠正技术结论时遵循[知识分级与纠错规范](docs/knowledge/README.md)。
 3. 从最新 main 创建短期分支。常用前缀包括 `feat/`、`fix/`、`refactor/`、`docs/`、`experiment/`。Codex 使用 `codex/`。
 4. 保持每个提交目标单一。故障修复先复现，再补回归用例。不要混入无关格式化、生成文件及个人配置。
 5. 执行下列检查，按变更范围补充设备验收。检查暂存内容后推送分支，使用[PR 模板](.github/pull_request_template.md)关联 Issue。
-6. 检查最终提交的 CI 结果和差异。评审时重点核对接口、测试证据、可复现性、私有数据与回滚方式。解决阻塞问题后再合并。
+6. 检查最终提交的 CI 结果和差异，安排独立 Agent 审查。向项目负责人报告 PR、提交 SHA、变更、验证、审查结论和风险。所有进入 `main` 的变更都须经负责人对该版本最终确认。若提交变化，重新验证、审查并确认。
 
 ```bash
 git switch main
