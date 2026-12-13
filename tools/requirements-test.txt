@@ -1,0 +1,5 @@
+-r ../console/requirements.txt
+httpx==0.28.1
+pyelftools==0.33
+PyYAML==6.0.3
+unicorn==2.1.4

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public:
+    name: Public checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ninja-build python3-venv clang-18 lld-18 clang-format-18 clang-tidy-18
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+          python3 -m venv build/venv
+          build/venv/bin/python -m pip install -r tools/requirements-test.txt
+          build/venv/bin/python -m pip check
+      - name: Check source, build and run public tests
+        env:
+          CC: clang-18
+          CXX: clang++-18
+        run: build/venv/bin/python tools/check.py --lint
+      - name: Validate both Compose files without starting services
+        run: |
+          docker compose config --quiet
+          RUN_UID=1000 RUN_GID=1000 KVM_GID=100 STORAGE_GID=1000 \
+            ROOT_DIR="$PWD" ANDROID17_DIR="$RUNNER_TEMP/android17" \
+            docker compose -f prebuilt17/compose.yaml config --quiet
+
+  host:
+    name: Host (${{ matrix.cxx }}, ${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cc: gcc, cxx: g++, preset: debug }
+          - { cc: clang, cxx: clang++, preset: sanitizers }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and run CTest
+        run: |
+          cmake --preset "$PRESET"
+          cmake --build --preset "$PRESET" --parallel 2
+          ctest --preset "$PRESET"

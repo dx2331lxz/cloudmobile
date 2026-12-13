@@ -1,0 +1,30 @@
+name: 工程任务或设计提案
+description: 约定目标、范围和可验证的完成条件
+title: "[Task] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 要解决的问题
+      description: 当前行为影响了谁，有哪些证据？
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围和边界
+      description: 涉及哪些模块？这次明确推迟哪些工作？
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: 方案、备选方向和风险
+      description: 说明依赖、资源、回滚方式和相关决策记录。
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: 列出可以独立复现的检查命令、预期结果及所需环境。
+    validations:
+      required: true

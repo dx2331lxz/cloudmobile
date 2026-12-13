@@ -1,0 +1,35 @@
+name: 故障或回归
+description: 提供可复现步骤、环境和脱敏结果
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请先移除账户信息、设备标识、私有地址和密钥。请勿上传 APK、应用库、原始日志或数据卷。
+  - type: input
+    id: component
+    attributes:
+      label: 涉及的模块和提交
+      placeholder: console, git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 复现环境
+      description: 请填写主机架构和工具版本。设备问题请补充构建号、ABI、页大小、翻译库与应用版本。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 最小复现步骤
+      description: 从已知初始状态开始，列出命令或操作序列、复现次数和测试总数。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期结果和实际结果
+      description: 附必要的脱敏错误片段、最近正常版本和回归测试建议。
+    validations:
+      required: true
