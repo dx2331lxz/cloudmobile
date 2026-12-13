@@ -1,0 +1,13 @@
+/downloads/*.zip
+/downloads/*.zip.part
+/downloads/*.zip.sha256
+/downloads/*.zip.rejected.*
+/sdk/
+/state/
+/index.html
+/main.py
+/probe/*.apk
+/probe/*.jks
+/probe/build.*/
+/evidence/*.log
+/evidence/*.txt

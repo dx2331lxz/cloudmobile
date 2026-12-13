@@ -1,0 +1,62 @@
+name: cloudmobile-android17
+services:
+  android:
+    image: ${EMULATOR_RUNNER:-cloudmobile/android-emulator:37.3.10-r07}
+    pull_policy: never
+    platform: linux/amd64
+    init: true
+    user: "${RUN_UID:?}:${RUN_GID:?}"
+    group_add: ["${KVM_GID:?}", "${STORAGE_GID:?}"]
+    devices:
+      - /dev/kvm:/dev/kvm:rw
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 4
+    mem_limit: 8g
+    memswap_limit: 8g
+    pids_limit: 1024
+    shm_size: 512m
+    stop_grace_period: 45s
+    environment:
+      ANDROID_HOME: /sdk
+      ANDROID_SDK_ROOT: /sdk
+      HOME: /state
+      ANDROID_AVD_HOME: /state/.android/avd
+      XDG_RUNTIME_DIR: /state/runtime
+      TMPDIR: /state/tmp
+    volumes:
+      - ${ANDROID17_DIR:?}/sdk:/sdk:ro
+      - ${ANDROID17_DIR:?}/state:/state
+      - ./start.sh:/opt/start.sh:ro
+    working_dir: /state
+    command: ["/bin/bash", "/opt/start.sh"]
+    ports:
+      - "127.0.0.1:${ANDROID17_PORT:-8817}:8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed)" = 1 &&
+          test "$$(/sdk/platform-tools/adb -s emulator-5554 shell getprop ro.build.version.sdk_full)" = 37.2 &&
+          test "$$(/sdk/platform-tools/adb -s emulator-5554 shell getprop ro.product.cpu.abi)" = x86_64
+      interval: 15s
+      start_period: 240s
+      timeout: 10s
+      retries: 5
+  console:
+    image: ${CONSOLE_IMAGE:-cloudmobile-redroid-console:latest}
+    pull_policy: never
+    network_mode: service:android
+    depends_on:
+      android:
+        condition: service_healthy
+    environment:
+      ANDROID_ADB_ADDRESS: localhost:5555
+      CLOUDMOBILE_BIND: 127.0.0.1
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    volumes:
+      - ${ANDROID17_DIR:?}/main.py:/app/main.py:ro
+      - ${ROOT_DIR:?}/console/index.html:/app/index.html:ro

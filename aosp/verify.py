@@ -1,0 +1,97 @@
+"""Verify a repo export or a booted, unmodified Android 17 QPR2 reference build."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+LOCK = Path(__file__).with_name("android-17.0.0_r2.xml")
+LOCK_SHA256 = "aad9bc2e6687c025a5ba582506fac507fa05a88306f913c2787092f5404bc45f"
+SAMPLE = {"build/make", "build/release", "build/soong", "device/google/cuttlefish"}
+EXPECTED = {
+    "sys.boot_completed": "1",
+    "ro.build.version.release": "17",
+    "ro.build.version.codename": "REL",
+    "ro.build.version.sdk": "37",
+    "ro.build.version.sdk_full": "37.2",
+    "ro.build.version.security_patch": "2026-12-05",
+    "ro.build.id": "CP4A.261205.010",
+    "ro.build.type": "userdebug",
+    "ro.product.cpu.abi": "x86_64",
+    "ro.product.device": "vsoc_x86_64",
+    "ro.dalvik.vm.native.bridge": "0",
+}
+
+
+def projects(source):
+    result = {}
+    for project in ET.parse(source).findall("project"):
+        path = project.get("path", project.attrib["name"])
+        revision = project.get("revision", "")
+        if path in result or not re.fullmatch("[0-9a-f]{40}", revision):
+            raise ValueError(f"duplicate or unpinned project: {path}")
+        result[path] = (project.attrib["name"], revision)
+    return result
+
+
+def check_lock():
+    if hashlib.sha256(LOCK.read_bytes()).hexdigest() != LOCK_SHA256:
+        raise ValueError("unexpected reference manifest digest")
+
+
+def verify_manifest(actual, sample=False):
+    check_lock()
+    expected = projects(LOCK)
+    if sample:
+        expected = {p: expected[p] for p in SAMPLE}
+    found = projects(actual)
+    changed = sorted(p for p in expected.keys() | found.keys()
+                     if expected.get(p) != found.get(p))
+    if changed:
+        raise ValueError(f"{len(changed)} missing, extra or changed projects: {changed[:8]}")
+    return len(found)
+
+
+def verify_boot(properties, fingerprint):
+    props = dict(re.findall(r"^\[([^\]]+)\]: \[(.*)\]$", properties, re.MULTILINE))
+    match = re.fullmatch(r"[^/\s]+/aosp_cf_x86_64_phone/vsoc_x86_64:17/"
+                         r"CP4A\.261205\.010/([^/:\s]+):userdebug/[^/\s]+", fingerprint)
+    if not match:
+        raise ValueError(f"unexpected build fingerprint: {fingerprint!r}")
+    expected = dict(EXPECTED)
+    expected["ro.build.fingerprint"] = fingerprint
+    expected["ro.build.version.incremental"] = match.group(1)
+    errors = [f"{k}: expected {v}, got {props.get(k)!r}"
+              for k, v in expected.items() if props.get(k) != v]
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("lock", help="check the manifest before downloading")
+    check = commands.add_parser("manifest", help="check a repo manifest -r export")
+    check.add_argument("actual", type=Path)
+    check.add_argument("--sample", action="store_true", help="check only the four smoke-test projects")
+    boot = commands.add_parser("boot", help="check saved adb shell getprop against local build")
+    boot.add_argument("properties", type=Path)
+    boot.add_argument("fingerprint", type=Path)
+    args = parser.parse_args()
+    if args.command == "lock":
+        check_lock()
+    elif args.command == "manifest":
+        count = verify_manifest(args.actual, args.sample)
+        print(f"Verified {count} projects ({'sample only' if args.sample else 'Linux default'}).")
+    else:
+        verify_boot(args.properties.read_text(errors="replace"), args.fingerprint.read_text().strip())
+        print("Verified Android 17 QPR2 native reference boot and fingerprint.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, ET.ParseError, OSError) as error:
+        sys.exit(str(error))
