@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudMobile · ReDroid</title>
+<style>
+  :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #121714; color: #ebf4ed; }
+  body { margin: 0; display: grid; justify-items: center; padding: 1.25rem; }
+  main { display: grid; gap: .85rem; justify-items: center; }
+  h1 { margin: 0; font-size: 1.25rem; font-weight: 650; }
+  output { color: #a5bfad; text-align: center; min-height: 1.3em; }
+  img { display: block; background: #080b09; border: 1px solid #3a4b40; border-radius: 1rem; height: auto;
+        width: min(360px, calc(100vw - 3rem), 39vh); aspect-ratio: 9/16; touch-action: none; user-select: none; }
+  nav { display: flex; gap: .5rem; }
+  button { font: inherit; color: inherit; background: #203c2b; border: 1px solid #426650; border-radius: .5rem;
+           min-height: 44px; padding: 0 1rem; cursor: pointer; }
+  button:focus-visible, button:hover { background: #30583f; }
+</style>
+<main>
+  <h1>CloudMobile · ReDroid</h1>
+  <output id="status" aria-live="polite">正在连接设备…</output>
+  <img id="screen" alt="Android 屏幕" draggable="false">
+  <nav aria-label="Android 导航">
+    <button data-key="KEYCODE_BACK">返回</button>
+    <button data-key="KEYCODE_HOME">主页</button>
+    <button data-key="KEYCODE_APP_SWITCH">最近任务</button>
+  </nav>
+  <output id="feedback" aria-live="polite"></output>
+</main>
+<script>
+  const screen = document.querySelector('#screen');
+  const status = document.querySelector('#status');
+  const feedback = document.querySelector('#feedback');
+  let socket, frameUrl, connected = false, gesture, inputSequence = 0;
+
+  function connect() {
+    const url = new URL('/ws/screen', location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    socket = new WebSocket(url);
+    const current = socket;
+    let decoding = false;
+    socket.onmessage = async ({ data }) => {
+      if (!(data instanceof Blob) || decoding) return;
+      decoding = true;
+      const next = URL.createObjectURL(data);
+      const image = new Image();
+      image.src = next;
+      try {
+        await image.decode();
+        if (current !== socket || current.readyState !== WebSocket.OPEN) {
+          URL.revokeObjectURL(next);
+          return;
+        }
+        const firstFrame = !connected;
+        screen.style.aspectRatio = `${image.naturalWidth}/${image.naturalHeight}`;
+        screen.src = next;
+        if (frameUrl) URL.revokeObjectURL(frameUrl);
+        frameUrl = next;
+        connected = true;
+        if (firstFrame) status.textContent = '画面已连接';
+      } catch {
+        URL.revokeObjectURL(next);
+      } finally {
+        decoding = false;
+      }
+    };
+    socket.onclose = () => {
+      connected = false;
+      status.textContent = '设备正在启动或连接已中断，正在重试…';
+      setTimeout(connect, 1500);
+    };
+  }
+
+  async function send(action, payload) {
+    const sequence = ++inputSequence;
+    feedback.textContent = '正在发送…';
+    try {
+      const response = await fetch(`/api/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok || (await response.json()).exit_code !== 0) throw new Error();
+      if (sequence === inputSequence) feedback.textContent = '设备已接收';
+    } catch {
+      if (sequence === inputSequence) feedback.textContent = '操作失败，请重试';
+    }
+  }
+
+  function point(event) {
+    const rect = screen.getBoundingClientRect();
+    const scale = (value, start, length, pixels) =>
+      Math.max(0, Math.min(pixels - 1, Math.floor((value - start) * pixels / length)));
+    return {
+      x: scale(event.clientX, rect.left + screen.clientLeft, screen.clientWidth, screen.naturalWidth),
+      y: scale(event.clientY, rect.top + screen.clientTop, screen.clientHeight, screen.naturalHeight),
+    };
+  }
+
+  screen.onpointerdown = event => {
+    if (!connected || !screen.naturalWidth || gesture || event.button !== 0) return;
+    screen.setPointerCapture(event.pointerId);
+    gesture = { id: event.pointerId, start: point(event), time: performance.now() };
+  };
+  screen.onpointerup = event => {
+    if (gesture?.id !== event.pointerId) return;
+    const { start, time } = gesture;
+    gesture = null;
+    if (!connected) return;
+    const end = point(event);
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 8) {
+      send('tap', end);
+    } else {
+      const duration_ms = Math.min(1500, Math.max(100, Math.round(performance.now() - time)));
+      send('swipe', { x1: start.x, y1: start.y, x2: end.x, y2: end.y, duration_ms });
+    }
+  };
+  screen.onlostpointercapture = event => { if (gesture?.id === event.pointerId) gesture = null; };
+  for (const button of document.querySelectorAll('[data-key]')) {
+    button.onclick = () => send('keyevent', { keycode: button.dataset.key });
+  }
+  connect();
+</script>
+</html>

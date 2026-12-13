@@ -1,0 +1,48 @@
+name: cloudmobile-redroid
+services:
+  android:
+    platform: linux/amd64
+    image: cloudmobile/redroid-nativebridge:android16-api36-r07
+    pull_policy: never
+    privileged: true
+    security_opt:
+      - label=disable
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - /system/bin/sh
+        - -c
+        - >-
+          [ "$$(getprop sys.boot_completed)" = 1 ] &&
+          [ "$$(getprop ro.build.version.sdk)" = 36 ] &&
+          [ "$$(getprop ro.product.cpu.abi)" = x86_64 ] &&
+          getprop ro.product.cpu.abilist64 | grep -qw arm64-v8a &&
+          grep -Fq /system/lib64/libndk_translation.so /proc/$$(pidof zygote64)/maps
+      start_period: 90s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - android-data:/data
+    command:
+      - androidboot.use_memfd=1
+      - androidboot.redroid_width=720
+      - androidboot.redroid_height=1280
+      - androidboot.redroid_dpi=320
+      - androidboot.redroid_gpu_mode=${REDROID_GPU_MODE:-guest}
+  console:
+    build: ./console
+    restart: unless-stopped
+    depends_on:
+      android:
+        condition: service_healthy
+    environment:
+      ANDROID_ADB_ADDRESS: android:5555
+      CLOUDMOBILE_BIND: ${CLOUDMOBILE_BIND:-127.0.0.1}
+    ports:
+      - '${CLOUDMOBILE_BIND:-127.0.0.1}:${CLOUDMOBILE_PORT:-8800}:8080'
+volumes:
+  android-data:
+    external: true
+    name: cloudmobile-nb-android16-data
