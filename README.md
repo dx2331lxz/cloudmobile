@@ -2,6 +2,8 @@
 
 AMD64 Linux 上直接运行两个 Docker 服务：Android 16 x86_64 ReDroid 和 Web 控制台。Android 与宿主机共享内核，Native Bridge 负责加载应用的 ARM64 原生库。默认分辨率 720×1280、320 dpi，软件渲染。没有独立的虚拟机、客体系统或虚拟磁盘。
 
+后续开发以 Android 17 QPR2 和 ARM64 真机对照为目标，详见 [CloudMobile 研发路线图](docs/roadmap.md) 和 [第一阶段构建与验收](aosp/README.md)。AOSP 完整构建两次因内存不足暂停后，已启动 [Android 17 预编译原型环境](prebuilt17/README.md)，用于继续翻译引擎测试。下文部署的是现有 Android 16 对照环境。
+
 ## 部署前必读
 
 - 控制台支持截图、点击、滑动、按键和 Android Shell，**没有登录认证**。默认只监听 `127.0.0.1:8800`。请勿将控制台或 ADB 直接暴露到公网。ADB 仅在 Docker 内部网络使用 `android:5555`。
@@ -51,3 +53,15 @@ docker compose exec -T android /system/bin/sh -c 'grep -m1 libndk_translation.so
 | 淘宝 10.70.10 | 第 1 轮首页停留约 15 秒；第 2 轮可滑动浏览，约 34 秒时仍在前台；第 3、4 轮主进程均发生 `SIGSEGV` 原生崩溃，未能验证搜索。 |
 
 退出原因可用 `dumpsys activity exit-info` 按包名核对，测试间主动执行的 `FORCE STOP` 不计入异常退出。
+
+### 美团启动修复（可选）
+
+后续连续复测中，原版美团 12.71.202 三次冷启动均退出。崩溃记录指向 ARM64 动态库 `libmquic.so` 的 SHA-256 指令（`SIGILL`）。对该库应用[版本限定的兼容补丁](nativebridge/compat/meituan/README.md)后，三次冷启动均在首页保持原进程 60 秒，系统报告启动耗时分别为 909、983、995 毫秒。第三轮继续操作超过 6 分钟，首页滑动、进入搜索和返回正常。提交搜索、点击团购卡片均跳转登录页；取消登录后搜索显示空结果，尚未验证登录后的结果列表、商品详情或交易。
+
+此补丁仅随应用数据保留，不随基础镜像安装。应用更新或重新下载动态库后需要重新核对版本。
+
+后续重启测试中，美团又加载了下载的 `mtwebview` 组件 `13800128`，在 `libmtwebview_plat_support.so` 初始化时报 `Bad JNI_OnLoad`。单独备份移出该版本的下载目录后，美团改为加载系统 `com.android.webview`，两次冷启动各保持首页 60 秒。原有 `libmquic.so` 补丁未变。应用重新下载组件后仍可能复发。
+
+### 淘宝兼容性复测
+
+淘宝 10.70.10 在当前设备仍会闪退。已独立复现并修复 ARM64 EGL 代理缺失的一个 OpenGL 扩展转发，但三次应用复测仍在另一原生线程发生 `SIGSEGV`。主设备已恢复 r07 原库。详见[图形测试、可选补丁及剩余问题](nativebridge/compat/taobao/README.md)。
