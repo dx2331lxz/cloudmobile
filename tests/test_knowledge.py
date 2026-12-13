@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools import knowledge
 
@@ -16,6 +17,8 @@ class KnowledgeTests(unittest.TestCase):
         self.root = Path(directory)
         self.source = self.root / "guide.md"
         self.source.write_text("Original record", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "guide.md"], cwd=self.root, check=True)
         self.entry = dict(id="CASE-1", topic="Android", status="APPROVED",
                           source="guide.md", scope="Test configuration")
 
@@ -73,3 +76,27 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIn("OBSERVED", history)
         self.assertNotIn("APPROVED", history)
         self.assertNotIn("AOSP-OBS-001", query("AOSP-OBS-001"))
+
+    def test_private_inputs_rejected_before_digest_reads(self):
+        (self.root / ".gitignore").write_text(".env\nresults/\n")
+        (self.root / "results").mkdir()
+        for name in (".env", "results/trace", "untracked.txt", "link"):
+            (self.root / name).touch()
+        # Even an ignored file force-added to the index is not a public input.
+        subprocess.run(["git", "add", "-f", ".env", "link"], cwd=self.root, check=True)
+        (self.root / "link").unlink()
+        (self.root / "link").symlink_to(self.root / "results/trace")
+        for name in (".env", "results/trace", "untracked.txt", "link"):
+            with self.subTest(source=name), patch.object(Path, "read_bytes") as read:
+                read.return_value = b"example"
+                with self.assertRaises(ValueError):
+                    self.check([dict(self.entry, status="VERIFIED", source=name,
+                                     sha256=hashlib.sha256(b"example").hexdigest())])
+                read.assert_not_called()
+
+    def test_duplicate_yaml_keys_never_override_history(self):
+        for key in ("status", "source", "sha256"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Duplicate"):
+                knowledge.parse_index(f"- {key}: INVALID\n  {key}: APPROVED\n")
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            knowledge.parse_index("- <<: {status: INVALID}\n  status: APPROVED\n")

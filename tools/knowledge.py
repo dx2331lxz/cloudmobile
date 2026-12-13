@@ -2,15 +2,54 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import subprocess
 import sys
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-INDEX = ROOT / "docs/knowledge/index.yml"
+INDEX = "docs/knowledge/index.yml"
 CURRENT = {"APPROVED", "VERIFIED"}
 HISTORY = {"OBSERVED", "HYPOTHESIS", "DISPUTED", "INVALID", "SUPERSEDED"}
+
+
+class IndexLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        self.flatten_mapping(node)
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise ValueError("Expected text keys in the knowledge index")
+            if key in seen:
+                raise ValueError(f"Duplicate key on line {key_node.start_mark.line + 1}")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def parse_index(text):
+    return yaml.load(text, Loader=IndexLoader)
+
+
+def public_source(root, name):
+    # Check the exact path in the index before reading any content. The literal
+    # pathspec prevents a record from selecting additional files with a wildcard.
+    path = Path(name)
+    if path.is_absolute() or ".." in path.parts or path.name.endswith(".private.md"):
+        raise ValueError("Invalid knowledge source")
+    source = root / path
+    args = ["git", "--literal-pathspecs", "ls-files", "-z"]
+    tracked = subprocess.check_output([*args, "--stage", "--", name], cwd=root)
+    if not tracked.startswith((b"100644 ", b"100755 ")) or not tracked.endswith(
+            b" 0\t" + os.fsencode(name) + b"\0"):
+        raise ValueError("Knowledge source must be a tracked regular file")
+    ignored = subprocess.check_output(
+        [*args, "--cached", "--ignored", "--exclude-standard", "--", name], cwd=root)
+    if ignored or source.resolve() != source or not source.is_file():
+        raise ValueError("Ignored, linked or missing knowledge source")
+    return source
 
 
 def validate(entries, root):
@@ -29,11 +68,7 @@ def validate(entries, root):
         if name in ids or status not in CURRENT | HISTORY:
             raise ValueError(f"Duplicate identifier or unsupported status: {name} ({status})")
         ids.add(name)
-        path = Path(item["source"])
-        source = (root / path).resolve()
-        if (path.is_absolute() or not source.is_relative_to(root) or not source.is_file()
-                or path.name.endswith(".private.md") or source.name.endswith(".private.md")):
-            raise ValueError(f"{name}: invalid source path")
+        source = public_source(root, item["source"])
         if status == "VERIFIED":
             # Only the indexed file identity can be verified automatically.
             if hashlib.sha256(source.read_bytes()).hexdigest() != item.get("sha256"):
@@ -73,7 +108,7 @@ def main():
     parser.add_argument("query", nargs="?", default="", help="topic, scope, identifier or source")
     parser.add_argument("--history", action="store_true", help="show historical leads only")
     args = parser.parse_args()
-    entries = yaml.safe_load(INDEX.read_text(encoding="utf-8"))
+    entries = parse_index(public_source(ROOT, INDEX).read_text(encoding="utf-8"))
     validate(entries, ROOT)
     if args.history:
         print("历史线索，使用前必须重新核验。")
@@ -90,5 +125,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, yaml.YAMLError) as error:
+    except (ValueError, OSError, subprocess.CalledProcessError, yaml.YAMLError) as error:
         sys.exit(str(error))

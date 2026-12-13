@@ -9,12 +9,12 @@
 | [C++ 主机测试](../../tests/host/) | 2 | 0 | SDK 下载清单格式、组件与缓存唯一性 |
 | [控制台](../../tests/test_console.py) | 4 | 0 | 设备状态、分辨率覆盖、跨域与非法输入，模拟 ADB |
 | [仓库](../../tests/test_repository.py) | 4 | 0 | 忽略文件、脚本语法、文档路径与 Compose 默认隔离 |
-| [知识检索](../../tests/test_knowledge.py) | 5 | 0 | 状态隔离、摘要变更、残缺或重复记录、路径边界和实际检索 |
+| [知识检索](../../tests/test_knowledge.py) | 7 | 0 | 状态隔离、摘要变更、重复记录与字段、私有来源拦截、路径边界和实际检索 |
 | [协作流程](../../tests/test_agent_workflows.py) | 2 | 0 | 技能目录和入口、Issue 表单中的决策等级与测试等级 |
 | [AOSP](../../aosp/test_verify.py) | 7 | 0 | 锁定清单、异常导出、启动属性和指纹校验逻辑 |
 | [美团](../../nativebridge/compat/meituan/test_sha256.py) | 4 | 2 | 算法、ABI、重定位和输入校验。完整模式增加原库对照、回溯表和补丁产物检查 |
 | [淘宝](../../nativebridge/compat/taobao/test_egl.py) | 2 | 1 | 代理查址和输入校验。完整模式增加原库构建校验 |
-| **合计** | **30** | **3** | 在相同测试集上重复运行不同编译器时不重复计数 |
+| **合计** | **32** | **3** | 在相同测试集上重复运行不同编译器时不重复计数 |
 
 ### 公开模式
 
@@ -34,7 +34,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个输入都存在，所有 33 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个输入都存在，所有 35 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 
