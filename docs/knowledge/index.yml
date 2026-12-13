@@ -19,6 +19,11 @@
   status: APPROVED
   scope: 观察、推测、决策与历史错误纠正
   source: docs/adr/0004-knowledge.md
+- id: ADR-0005
+  topic: Agent 分级协作与版本确认
+  status: APPROVED
+  scope: 负责人参与、权限与测试分级、任务交接和最终提交确认
+  source: docs/adr/0005-agent-workflow.md
 - id: AOSP-LOCK-001
   topic: AOSP 17 QPR2 固定清单
   status: VERIFIED

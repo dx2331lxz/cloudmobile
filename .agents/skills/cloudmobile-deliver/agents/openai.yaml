@@ -1,0 +1,3 @@
+interface:
+  display_name: "CloudMobile 交付核验"
+  short_description: "核对 CloudMobile 交付版本与负责人对最终提交的确认"

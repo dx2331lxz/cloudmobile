@@ -1,0 +1,3 @@
+interface:
+  display_name: "CloudMobile 接手与交接"
+  short_description: "在 CloudMobile 工作中断和恢复时核实进度与剩余授权"
