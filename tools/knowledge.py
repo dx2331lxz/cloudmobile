@@ -18,6 +18,7 @@ def validate(entries, root):
         raise ValueError("Expected a nonempty list of knowledge records")
     root = root.resolve()
     ids = set()
+    replacements = {}
     for item in entries:
         if not isinstance(item, dict):
             raise ValueError("Expected a mapping for each knowledge record")
@@ -30,17 +31,31 @@ def validate(entries, root):
         ids.add(name)
         path = Path(item["source"])
         source = (root / path).resolve()
-        if path.is_absolute() or not source.is_relative_to(root) or not source.is_file():
+        if (path.is_absolute() or not source.is_relative_to(root) or not source.is_file()
+                or path.name.endswith(".private.md") or source.name.endswith(".private.md")):
             raise ValueError(f"{name}: invalid source path")
         if status == "VERIFIED":
             # Only the indexed file identity can be verified automatically.
             if hashlib.sha256(source.read_bytes()).hexdigest() != item.get("sha256"):
                 raise ValueError(f"{name}: source digest missing or changed, review evidence")
-    for item in entries:
         if item["status"] == "SUPERSEDED":
             target = item.get("replaced_by")
-            if not isinstance(target, str) or target not in ids or target == item["id"]:
-                raise ValueError(f"{item['id']}: missing or invalid replacement")
+            if not isinstance(target, str) or not target:
+                raise ValueError(f"{name}: missing replacement")
+            replacements[name] = target
+        elif "replaced_by" in item:
+            raise ValueError(f"{name}: only superseded records can have replacements")
+
+    for start in replacements:
+        seen = set()
+        name = start
+        while name in replacements:
+            if name in seen:
+                raise ValueError(f"{start}: circular replacement")
+            seen.add(name)
+            name = replacements[name]
+        if name not in ids:
+            raise ValueError(f"{start}: unknown replacement {name}")
 
 
 def select(entries, query, *, history):
