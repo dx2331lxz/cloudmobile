@@ -24,6 +24,11 @@
   status: APPROVED
   scope: 负责人参与、权限与测试分级、任务交接和最终提交确认
   source: docs/adr/0005-agent-workflow.md
+- id: ADR-0007
+  topic: Agent 按目标自主开发与本地调试
+  status: APPROVED
+  scope: L2、L3 模块内自主实施权限、普通本地调试和受限操作的停止条件
+  source: docs/adr/0007-agent-autonomy.md
 - id: AOSP-LOCK-001
   topic: AOSP 17 QPR2 固定清单
   status: VERIFIED
