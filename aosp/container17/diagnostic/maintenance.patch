@@ -1,0 +1,144 @@
+--- a/src/maintenance.rs
++++ b/src/maintenance.rs
+@@ -59,4 +59,6 @@
+ pub use android_system_keystore2::aidl::android::system::keystore2::Domain::Domain;
+
++pub(crate) mod offline;
++
+ #[cfg(test)]
+ mod tests;
+@@ -105,5 +107,5 @@
+         Ok(BnKeystoreMaintenance::new_binder(
+             Self { delete_listener },
+-            BinderFeatures { set_requesting_sid: true, ..BinderFeatures::default() },
++            BinderFeatures { set_requesting_sid: !offline::active(), ..BinderFeatures::default() },
+         ))
+     }
+@@ -234,6 +236,8 @@
+
+     fn early_boot_ended() -> Result<()> {
+-        check_keystore_permission(KeystorePerm::EarlyBootEnded)
+-            .context(ks_err!("Checking permission"))?;
++        if !offline::active() {
++            check_keystore_permission(KeystorePerm::EarlyBootEnded)
++                .context(ks_err!("Checking permission"))?;
++        }
+         info!("In early_boot_ended.");
+
+@@ -257,4 +261,5 @@
+     /// - the `keystore.module_hash.sent` property cannot be updated
+     pub fn check_send_module_info() {
++        offline::init();
+         if rustutils::android::system_properties::read_bool("keystore.module_hash.sent", false)
+             .unwrap_or(false)
+@@ -277,4 +282,8 @@
+     /// Blocks waiting for system property changes, so must be run in its own thread.
+     fn watch_apex_info() -> Result<()> {
++        if offline::active() {
++            Self::read_and_set_module_info();
++            return Ok(());
++        }
+         let apex_prop = "apexd.status";
+         info!("start monitoring '{apex_prop}' property");
+@@ -317,7 +326,13 @@
+             panic!("Terminating due to failure to set keystore.module_hash.sent property, blocking boot: {e:?}");
+         });
++        if offline::active() {
++            info!("CM17 module property written");
++        }
+     }
+
+     fn read_apex_info() -> Result<Vec<ModuleInfo>> {
++        if offline::active() {
++            return offline::modules();
++        }
+         let _wp = wd::watch("read_apex_info via IApexService.getActivePackages()");
+         let apexd: Strong<dyn IApexService> =
+@@ -530,4 +545,9 @@
+             .context(ks_err!("Failed to encode module_info"))?;
+         let hash = digest::Sha256::hash(&encoding).to_vec();
++        if offline::active() {
++            anyhow::ensure!(encoding.as_slice() == include_bytes!("maintenance/modules.der"),
++                "CM17 module DER mismatch");
++            info!("CM17 module DER bytes={} sha256={}", encoding.len(), hex::encode(&hash));
++        }
+
+         {
+@@ -568,4 +588,7 @@
+         info!("dump()");
+         let _wp = wd::watch("IKeystoreMaintenance::dump");
++        if offline::active() {
++            return Err(binder::StatusCode::PERMISSION_DENIED);
++        }
+         check_dump_permission().map_err(|_e| {
+             error!("dump permission denied");
+@@ -584,4 +607,5 @@
+ impl IKeystoreMaintenance for Maintenance {
+     fn onUserAdded(&self, user_id: i32) -> BinderResult<()> {
++        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         info!("onUserAdded({user:?})");
+@@ -596,4 +620,5 @@
+         allow_existing: bool,
+     ) -> BinderResult<()> {
++        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         info!("initUserSuperKeys({user:?}, allow_existing={allow_existing})");
+@@ -603,4 +628,5 @@
+
+     fn onUserRemoved(&self, user_id: i32) -> BinderResult<()> {
++        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         info!("onUserRemoved({user:?})");
+@@ -610,4 +636,5 @@
+
+     fn onUserLskfRemoved(&self, user_id: i32) -> BinderResult<()> {
++        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         info!("onUserLskfRemoved({user:?})");
+@@ -617,4 +644,5 @@
+
+     fn clearNamespace(&self, domain: Domain, nspace: i64) -> BinderResult<()> {
++        offline::authorize(false)?;
+         info!("clearNamespace({domain:?}, nspace={nspace})");
+         let _wp = wd::watch("IKeystoreMaintenance::clearNamespace");
+@@ -623,4 +651,5 @@
+
+     fn earlyBootEnded(&self) -> BinderResult<()> {
++        offline::authorize(true)?;
+         info!("earlyBootEnded()");
+         let _wp = wd::watch("IKeystoreMaintenance::earlyBootEnded");
+@@ -633,4 +662,5 @@
+         destination: &KeyDescriptor,
+     ) -> BinderResult<()> {
++        offline::authorize(false)?;
+         info!("migrateKeyNamespace(src={source:?}, dest={destination:?})");
+         let _wp = wd::watch("IKeystoreMaintenance::migrateKeyNamespace");
+@@ -639,4 +669,5 @@
+
+     fn deleteAllKeys(&self) -> BinderResult<()> {
++        offline::authorize(false)?;
+         warn!("deleteAllKeys() invoked, indicating initial setup or post-factory reset");
+         let _wp = wd::watch("IKeystoreMaintenance::deleteAllKeys");
+@@ -649,4 +680,5 @@
+         secure_user_id: i64,
+     ) -> BinderResult<std::vec::Vec<i64>> {
++        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         let sid = SecureUserId(secure_user_id);
+--- a/src/globals.rs
++++ b/src/globals.rs
+@@ -212,6 +212,13 @@
+         SecurityLevel::STRONGBOX => {
+             if keymint_instances.iter().any(|instance| *instance == "strongbox") {
+                 Some(format!("{keymint_descriptor}/strongbox"))
++            } else if crate::maintenance::offline::active()
++                && keymint_instances.len() == 1 && keymint_instances[0] == "default"
++            {
++                // Only the pinned software-only test device has no legacy Keymaster fallback.
++                log::info!("CM17 VINTF default only, StrongBox not declared");
++                return Err(Error::Km(ErrorCode::HARDWARE_TYPE_UNAVAILABLE))
++                    .context(ks_err!("No StrongBox in offline manifest"));
+             } else {
+                 None
+             }

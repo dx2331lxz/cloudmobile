@@ -1,0 +1,15 @@
+service cm17-audio /system/bin/cm17-audio
+    class hal
+    user audioserver
+    group audioserver
+    setenv CM17_AUDIO_OFFLINE 1
+    disabled
+    oneshot
+
+service audioserver /system/bin/audioserver
+    class core
+    user audioserver
+    group audioserver
+    priority -2
+    disabled
+    oneshot

@@ -2,13 +2,14 @@
 
 CloudMobile 在 x86_64 Linux 上运行 Android 参考环境，通过浏览器操作设备，并记录 ARM64 应用与真机之间的行为差异。
 
-**最近发布的版本为 [v0.0.1](https://github.com/dx2331lxz/cloudmobile/tree/v0.0.1)**　[变更记录](CHANGELOG.md) · [研发路线](docs/roadmap.md) · [CI 记录](https://github.com/dx2331lxz/cloudmobile/actions/workflows/ci.yml)
+**最近发布的版本为 [v0.0.1](https://github.com/dx2331lxz/cloudmobile/tree/v0.0.1)**　[变更记录](CHANGELOG.md) · [研发路线](docs/roadmap.md) · [项目待办与后续优化](docs/roadmap.md#项目待办与后续优化) · [CI 记录](https://github.com/dx2331lxz/cloudmobile/actions/workflows/ci.yml)
 
 | 入口 | 当前能力 |
 |---|---|
 | [Android 16 ReDroid](compose.yaml) | 共享 Linux 内核，Web 控制台支持画面、输入和 Shell。部署步骤见下文 |
 | [Android 17 预编译环境](prebuilt17/README.md) | KVM 模拟器使用 Google Native Bridge，ARM64 JNI 探针已返回 42 |
-| [Android 17 QPR2 参考构建](aosp/README.md) | 已锁定 1,086 个项目，完整构建因内存不足暂停 |
+| [Android 17 QPR2 Cuttlefish 参考构建](aosp/README.md) | 已锁定 1,086 个项目，完整构建因内存不足暂停 |
+| [Android 17 QPR2 独立容器](docs/container17/README.md) | NAS 的 Docker 离线测试已显示开机动画，系统服务启动到生物识别阶段后因缺少 Gatekeeper 退出，尚未完整开机 |
 | [主机测试](docs/testing/README.md) | C++20 和 Python 公开测试可独立运行，无需设备或应用二进制 |
 
 自研翻译引擎尚未开发。预编译环境和源码基线的构建号及安全补丁存在差异，应用兼容性按具体版本单独报告。

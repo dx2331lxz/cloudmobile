@@ -1,0 +1,7 @@
+service cm17-offline-dns /system/bin/cm17-offline-dns serve
+    user root
+    group root
+    capabilities
+    socket dnsproxyd stream 0600 root root
+    disabled
+    oneshot

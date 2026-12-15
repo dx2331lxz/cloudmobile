@@ -1,0 +1,22 @@
+--- a/com_android_internal_os_Zygote.cpp
++++ b/com_android_internal_os_Zygote.cpp
+@@ -51,4 +51,5 @@
+ #include <seccomp_policy.h>
+ #include <selinux/android.h>
++#include <selinux/selinux.h>
+ #include <signal.h>
+ #include <stats_socket.h>
+@@ -2221,5 +2222,12 @@
+         // TODO(b/117874058): Remove hardcoded label here.
+         static const char* kSystemServerLabel = "u:r:system_server:s0";
+-        if (selinux_android_setcon(kSystemServerLabel) != 0) {
++        // Only the disposable userdebug fixture requests this mode, after verifying
++        // the host lacks selinuxfs. Never substitute a context or change libselinux.
++        if (getuid() == AID_SYSTEM && getgid() == AID_SYSTEM &&
++            GetBoolProperty("ro.cm17.offline_system_server", false) &&
++            GetBoolProperty("ro.debuggable", false) && access("/.dockerenv", F_OK) == 0 &&
++            is_selinux_enabled() == 0) {
++            ALOGI("CM17 offline system_server: no SELinux domain available");
++        } else if (selinux_android_setcon(kSystemServerLabel) != 0) {
+             fail_fn(CREATE_ERROR("selinux_android_setcon(%s)", kSystemServerLabel));
+         }

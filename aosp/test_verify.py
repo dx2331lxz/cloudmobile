@@ -42,6 +42,44 @@ class ManifestTests(unittest.TestCase):
             verify.verify_manifest(self.export())
 
 
+class ContainerBootTests(unittest.TestCase):
+    fingerprint = "CloudMobile/cloudmobile_x86_64/cloudmobile_x86_64:17/CP4A.261205.010/abc:userdebug/test-keys"
+
+    def properties(self, **changes):
+        props = {
+            **verify.EXPECTED, "ro.product.device": "cloudmobile_x86_64",
+            "ro.product.name": "cloudmobile_x86_64", "ro.build.fingerprint": self.fingerprint,
+            "ro.vendor.build.security_patch": verify.EXPECTED["ro.build.version.security_patch"],
+            "ro.build.version.incremental": "abc", **changes,
+        }
+        return "\n".join(f"[{key}]: [{value}]" for key, value in props.items())
+
+    def test_container_and_reference_are_distinct(self):
+        verify.verify_container_properties(self.properties(), self.fingerprint)
+        with self.assertRaises(ValueError):
+            verify.verify_boot(self.properties(), self.fingerprint)
+        with self.assertRaises(ValueError):
+            verify.verify_container_properties(self.properties(), BootTests.fingerprint)
+
+    def test_container_mismatch(self):
+        for key, value in [
+            ("sys.boot_completed", "0"), ("ro.product.cpu.abi", "arm64-v8a"),
+            ("ro.product.name", "aosp_cf_x86_64_phone"), ("ro.product.device", "vsoc_x86_64"),
+            ("ro.dalvik.vm.native.bridge", "libndk_translation.so"),
+            ("ro.build.version.sdk_full", "37.1"), ("ro.build.version.incremental", "def"),
+            ("ro.build.fingerprint", BootTests.fingerprint),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify.verify_container_properties(self.properties(**{key: value}), self.fingerprint)
+
+    def test_container_vendor_patch_tracks_platform(self):
+        key = "ro.vendor.build.security_patch"
+        missing = "\n".join(line for line in self.properties().splitlines() if not line.startswith(f"[{key}]"))
+        for properties in (missing, self.properties(**{key: ""}), self.properties(**{key: "2026-11-05"})):
+            with self.subTest(properties=properties), self.assertRaisesRegex(ValueError, key):
+                verify.verify_container_properties(properties, self.fingerprint)
+
+
 class BootTests(unittest.TestCase):
     fingerprint = "Android/aosp_cf_x86_64_phone/vsoc_x86_64:17/CP4A.261205.010/test1:userdebug/test-keys"
 

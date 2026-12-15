@@ -45,3 +45,13 @@
   status: OBSERVED
   scope: 2026-12-13 的预编译镜像 CP41.260831.015，Google Native Bridge
   source: prebuilt17/README.md
+- id: AOSP-GFX-001
+  topic: Android 17 容器图形后续优化，评估基于 memfd 的纯内存 Gralloc 5
+  status: HYPOTHESIS
+  scope: NAS 已验证 minigbm 的实验性 memfd 后端可显示开机动画，独立实现 Gralloc 5 的价值和跨机兼容性仍待评估
+  source: docs/roadmap.md
+- id: AOSP-OBS-002
+  topic: Android 17 NAS 断网 Docker 开机动画、软件音频和 Gatekeeper 阻塞
+  status: OBSERVED
+  scope: 2026-12-16 r2 分阶段联合测试 J17c 至 J19a，原 SystemServer 退出，未完成冷启动
+  source: aosp/container17/diagnostic/nas/README.md
