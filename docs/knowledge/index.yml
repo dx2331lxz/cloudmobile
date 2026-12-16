@@ -27,8 +27,13 @@
 - id: ADR-0007
   topic: Agent 按目标自主开发与本地调试
   status: APPROVED
-  scope: L2、L3 模块内自主实施权限、普通本地调试和受限操作的停止条件
+  scope: L2、L3 模块内自主实施权限、普通本地调试和受限操作的停止条件，Docker 隔离实验见 ADR-0008
   source: docs/adr/0007-agent-autonomy.md
+- id: ADR-0008
+  topic: Docker 隔离实验按任务授权
+  status: APPROVED
+  scope: Android 17 等 Docker 适配的容器内权限、增量构建与启停、临时资源回收、重试及停止条件
+  source: docs/adr/0008-docker-workflow.md
 - id: AOSP-LOCK-001
   topic: AOSP 17 QPR2 固定清单
   status: VERIFIED
