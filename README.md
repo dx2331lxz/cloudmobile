@@ -24,7 +24,7 @@ build/venv/bin/python -m pip install -r tools/requirements-test.txt
 build/venv/bin/python tools/check.py --lint
 ```
 
-首次构建会获取并校验 GoogleTest。公开检查应通过 216 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
+首次构建会获取并校验 GoogleTest。公开检查应通过 229 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
 
 开发前请阅读[模块边界](docs/architecture/README.md)、[技术决策](docs/adr/README.md)、[贡献流程](CONTRIBUTING.md)和 [AI 协作约定](AGENTS.md)。项目尚未指定统一的开源许可证。第三方依赖与系统镜像保留各自的许可条件。
 
