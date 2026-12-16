@@ -9,14 +9,14 @@ CloudMobile 在 x86_64 Linux 上运行 Android 参考环境，通过浏览器操
 | [Android 16 ReDroid](compose.yaml) | 共享 Linux 内核，Web 控制台支持画面、输入和 Shell。部署步骤见下文 |
 | [Android 17 预编译环境](prebuilt17/README.md) | KVM 模拟器使用 Google Native Bridge，ARM64 JNI 探针已返回 42 |
 | [Android 17 QPR2 Cuttlefish 参考构建](aosp/README.md) | 已锁定 1,086 个项目，完整构建因内存不足暂停 |
-| [Android 17 QPR2 独立容器](docs/container17/README.md) | NAS 断网分阶段测试已进入真实桌面。原 SystemUI、Launcher3 和双路闹钟验证通过，完整冷启动和控制台交互待验收 |
+| [Android 17 QPR2 独立容器](docs/container17/README.md) | [NAS 离线集成镜像](aosp/container17/desktop/README.md)已从空白数据自动启动至 Launcher3，核验桌面焦点、截屏和原进程。联网、持久化与完整控制台交互待验收 |
 | [主机测试](docs/testing/README.md) | C++20 和 Python 公开测试可独立运行，无需设备或应用二进制 |
 
 自研翻译引擎尚未开发。预编译环境和源码基线的构建号及安全补丁存在差异，应用兼容性按具体版本单独报告。
 
 ## 开发与验证
 
-先按[开发指南](docs/development/README.md)准备 Python 3.11 或 3.12、CMake、Ninja、Clang、LLD 与检查工具，再在仓库根目录执行以下命令。
+先按[开发指南](docs/development/README.md)准备 Python 3.11 或 3.12、JDK 17 或更新版本、CMake、Ninja、Clang、LLD 与检查工具，再在仓库根目录执行以下命令。
 
 ```bash
 python3 -m venv build/venv
@@ -24,7 +24,7 @@ build/venv/bin/python -m pip install -r tools/requirements-test.txt
 build/venv/bin/python tools/check.py --lint
 ```
 
-首次构建会获取并校验 GoogleTest。公开检查应通过 183 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
+首次构建会获取并校验 GoogleTest。公开检查应通过 216 项，另有 3 项需要本地私有输入。完整模式与设备验收请查看[测试矩阵](docs/testing/README.md)。
 
 开发前请阅读[模块边界](docs/architecture/README.md)、[技术决策](docs/adr/README.md)、[贡献流程](CONTRIBUTING.md)和 [AI 协作约定](AGENTS.md)。项目尚未指定统一的开源许可证。第三方依赖与系统镜像保留各自的许可条件。
 

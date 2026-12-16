@@ -16,4 +16,10 @@ J37b 将容器调度范围、私有只读 CPU 列表和 2 个 CPU 的时间配�
 
 J46a 保持相同资源上限，使用 128 MiB 的临时 /data。按[空白卷设置](../../aosp/container17/diagnostic/nas/README.md#j43-至-j45-的用户解锁与启动峰值)控制缓存进程。峰值 487 个任务，内存峰值 1 GiB，锁屏显示存储空间不足。测试结束后未保留运行中的实例或数据卷。
 
+J50c 起仅为断网副本指定 r2 的 Unix 数据报队列值 2400。核对宿主与副本网络命名空间不同，宿主前后均读到 512。J51a 使用[基础参数生成器](../../aosp/container17/diagnostic/nas_profile.py)时触及一次任务上限。J52a 在启动双 Zygote 前将 `persist.sys.activity_manager_native_boot.bcast_max_running_process_queues` 设为 2，前后台读取一致。未增加副本资源、对外网络或宿主权限。
+
 [分阶段台账](progress.md#nas-断网闹钟与应用联测)逐轮记录临时容器、卷、BinderFS、私有 cgroup 和运行目录的回收情况。[运行边界与回退](../../aosp/container17/diagnostic/nas/README.md#运行边界与回退)记录临时配置。
+
+## 集成镜像的运行条件
+
+[离线包](../../aosp/container17/desktop/README.md)针对同一 NAS 的 Docker 28.5.2、overlay2 和 systemd 委派的 cgroup v2。每轮从镜像重新填充 APEX、应用和框架的只读卷，用户数据只写本轮 tmpfs。辅助容器来自同一镜像，负责保持本轮 BinderFS，主实例只接收三个设备。未替换既有 Android 16 实例或原有镜像。导出再加载验证使用了本机 Docker 缓存，不覆盖空白主机恢复。

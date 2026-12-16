@@ -2,7 +2,7 @@
 
 [产品决策](../../docs/adr/0006-container17.md) · [源码锁定及参考构建](../README.md)
 
-**2026-12-16 · NAS Docker 分阶段启动进入真实桌面，完整冷启动待验收。** [J46a 联合测试](diagnostic/nas/README.md#j46a-亮屏与桌面)通过 ART 严格检查和两类闹钟实收，阶段 1000 返回，动画自然退出。用户 0 解锁后，SystemUI 和 Launcher3 保持原进程，正常唤醒和上滑后桌面窗口获得焦点。剩余异常见[阻塞记录](../../docs/container17/blockers.md)。
+**2026-12-16 · [NAS 离线集成镜像](desktop/README.md)已从空白数据自动启动到桌面。** [集成实测](../../docs/container17/progress.md#nas-离线集成镜像)核对五个原进程、产品指纹、动画自然退出及 Launcher3 真实窗口。此前 [J46a 联合测试](diagnostic/nas/README.md#j46a-亮屏与桌面)另有 ART 严格检查和两类闹钟实收。集成版已移除测试闹钟与锁屏读取探针。剩余异常见[阻塞记录](../../docs/container17/blockers.md)。
 
 [应用启动分阶段验证](../../docs/container17/progress.md#nas-断网闹钟与应用联测)使用独立空白卷、断网和只读根文件系统。仍保留完整冷启动十次失败的历史记录。当前验收和下一步见[任务树](../../docs/container17/milestones.md)与[阻塞清单](../../docs/container17/blockers.md)。下文保留各环境当时的结果。
 

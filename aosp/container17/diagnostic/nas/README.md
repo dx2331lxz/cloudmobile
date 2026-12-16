@@ -2,7 +2,7 @@
 
 [实验台账](../../../../docs/container17/progress.md) · [验收条件](../../../../docs/container17/milestones.md) · [历史基线](../../README.md)
 
-**2026-12-16 · NAS 分阶段副本已进入真实桌面。** [J46a](#j46a-亮屏与桌面) 首次通过原系统进程两类闹钟实收、SystemUI 和 Launcher3 存活、前台焦点和桌面复拍。其他进程仍有启动错误。完整冷启动与控制台交互待验收。下列记录仅覆盖 x86_64 userdebug 的[分阶段实验](../../../../docs/container17/progress.md#nas-断网闹钟与应用联测)。
+**2026-12-16 · NAS 分阶段副本已进入真实桌面。** [J46a](#j46a-亮屏与桌面) 首次通过原系统进程两类闹钟实收、SystemUI 和 Launcher3 存活、前台焦点和桌面复拍。其他进程仍有启动错误。后续[集成版冷启动](../../desktop/README.md)已通过桌面验证，正式控制台交互待验收。下列记录仅覆盖 x86_64 userdebug 的[分阶段实验](../../../../docs/container17/progress.md#nas-断网闹钟与应用联测)。
 
 ## 结果与可核验依据
 
@@ -92,7 +92,7 @@ python3 -B "$diag/build_binder_metadata.py" "$parent" --nas-device-refusal
 | 其他应用 | 首个 HOME 为 Provision，已取得 `activity`。权限控制器取得 `legacy_permission`。两者在原 SystemServer 退出后报告 `DeadSystemException`。NetworkStack、SE、电话进程分别以 UID 1073、1068、1001 查询 `activity` 被拒 |
 | 退出状态 | `sys.boot_completed` 为空，`service.bootanim.exit=0`，开机动画仍在运行，未进入 Launcher。`odsign.verification.success=0`，签名验证失败 |
 
-[五轮记录](../../../../docs/container17/progress.md#j26a-至-j29a-复盘)含 J27a 主动中断，应用启动验证当时因次数上限暂停。后续按[任务授权](../../../../docs/development/agent-workflow.md#docker-适配的任务授权)继续。[回收复核](../../../../docs/container17/progress.md#j29a-启动与回收复核)确认无遗留。完整冷启动仍待显示和系统服务前置验证通过。
+[五轮记录](../../../../docs/container17/progress.md#j26a-至-j29a-复盘)含 J27a 主动中断，应用启动验证当时因次数上限暂停。后续按[任务授权](../../../../docs/development/agent-workflow.md#docker-适配的任务授权)继续。[回收复核](../../../../docs/container17/progress.md#j29a-启动与回收复核)确认无遗留。该轮未进行完整冷启动。
 
 **复现范围**　仓库包含诊断源码、生成器和主机回归。NAS 的缓存提取、部分增量链接命令和运行脚本依赖私有目录，未作为通用部署入口提交。未从干净工作区重新执行全部步骤。
 
@@ -223,6 +223,46 @@ J45b 的原 Launcher3 在用户解锁前后保留了同一目录，数据库属�
 
 当轮任务峰值 487，内存峰值 1 GiB，任务上限、OOM、OOM kill 事件均为 0。liblog 报告丢弃 278 条，其他 17 个进程 PID 出现 attachApplication 空引用，网络管理服务就绪仍报错。按[阻塞记录](../../../../docs/container17/blockers.md)分别处理。分阶段通过不代表完整冷启动通过。
 
+### J47 至 J49 输入法和图形
+
+J46a 的 17 个异常 PID 属于 10 类进程。按同轮 `Start proc`、原系统进程和崩溃 PID 关联，Provision 已取得 activity。J47a 在 NAS 的 [activity 调用方审计](../service_policy.h)中增加 PID 后，电话、SE 和网络栈的 5 个进程各有两次拒绝。审计不会授予服务查询、注册或列举权限。
+
+- 原版 ActivityThread 在绑定输入法前调用 ActivityManager。J47a 的 5 个 LatinIME 进程均已取得 activity，但各有两次 SurfaceFlingerAIDL 拒绝。r2 的 DisplayEventReceiver 第 38–71 行通过 ComposerServiceAIDL 创建事件连接。
+- J48c 的 4 个 LatinIME 进程已取得上述两个句柄，随后各两次查询 SurfaceFlinger 和一次查询默认分配器声明被拒，均在加载 mapper 时中止。复用 [J37b 图形路径](#j37b-开机属性与图形查询)时，输入法只能查询这四个已发布的句柄。mapper 仅允许声明和 APEX 元数据查询。默认分配器只允许声明查询及真实的已发布句柄。保留实际 VINTF 结果，拒绝 accessor、近似服务名和共享 UID。
+- [独立主机用例](../../../test_nas_ime.py)在每次查询时替换用户 0 的包清单与目录属主，核对身份变化、发布状态、元数据和其他包的拒绝情形。用户数据、键盘输入和实际窗口必须单独验收。
+
+### J48c 已知图层
+
+仅在空白断网的分阶段副本上，SurfaceFlinger 与原开机动画已经启动，双 Zygote 尚未启动时运行。使用同版 framework 类路径编译 [NasLayerProbe.java](NasLayerProbe.java)，用 r2 D8 生成只含 classes.dex 的只读 JAR。沿用容器 init.environ.rc 的运行时目录和 derive_classpath 实际导出的类路径。以 UID、GID 1000 执行 app_process64，使用前台工具模式。设置超时，关闭输入或退出后核对撤销。
+
+1. 检查显示编号、原合成器与动画 PID 和启动时刻，读取动画图层列表。探针在原动画之上创建临时黑色背景，保持下方动画运转。
+2. 按 `before`、`red`、`green`、`after` 四个握手点依次使用 UID 1000、GID 1003 取得原始 screencap。每次完整采样后向工具写入一个换行符。色块为左上角 (137, 241)、宽 64 高 32 的不透明图层。
+3. 由 [nas_layer.verify](../nas_layer.py) 核对四份小端 RGBA_8888、sRGB、720×1280 数据。红绿两帧分别比较全部像素，移除色块后要求与首帧逐字节相同。撤掉背景后单独复查无残留图层、非黑画面及原进程身份。J48c 通过这组检查，同轮 ART 缺一条，保留退出 44。
+
+### 系统服务发布前的错误上报
+
+J46a 在约 743 ms 内记录了 2397 次 DropBox 未发布异常。r2 的 SystemServiceRegistry.onServiceNotFound 对系统 UID 调用 Log.wtf。ActivityManagerService 异步处理报告，先写事件和统计，随后在 addErrorToDropBox 中通过同一个注册器查找服务。这会在服务发布前排入下一条报告。
+
+仅在单独生成诊断服务包时使用 [JDK 25 工具](GuardEarlyDropBox.java)。从同版合并包提取原 ActivityManagerService.class，以原文件和新输出路径为两个参数。工具校验摘要，只在 addErrorToDropBox 内对紧跟 DropBoxManager 类常量的那一次调用接入 [NasDropBox](NasDropBox.java)。显示和锁屏查询、原异常处理、空返回和上报逻辑均保留。
+
+此逻辑只在指定产品、userdebug、离线和空白卷标记、系统 UID、未就绪且两个开机属性均为空时生效。检查启动记录内的 PID 与父 PID，启动时刻字段仅核对正整数格式。原进程的实际启动时刻仍由分阶段脚本独立复核。只对 system_server 的 WTF 预查服务，未发布时记录警告并返回空，防止错误上报产生同类错误。已发布及其他路径调用原 Context。主机[行为对照](../../../test_nas_dropbox.py)使用合成注册器。
+
+J49a 仍有 1035 条服务缺失异常。J50a 启用诊断包后保留 4 条原始告警，缺失异常为 0，启动后 DropBox 仍由原 SystemServer 持有。对照包按 r2 的 R8 和归档步骤重建，先核对 J39a 的参考 DEX 和整包逐字节相同，再比较候选包，63 个条目仅 classes.dex 变化。
+
+### J50c 日志队列与启动参数
+
+r2 的 `system/logging/logd/logd.rc` 将 logdw 声明为带凭据的本地数据报套接字。`system/logging/liblog/logd_writer.cpp` 对非安全日志使用非阻塞发送，写入失败会累计丢弃数。原版 `system/core/rootdir/init.rc` 第 299 行将队列设为 2400。独立断网工具容器默认读到 10，宿主读到 512。没有测量 J50a 实例当时的队列长度。
+
+J50a 观测到原系统进程丢弃 237 条，包管理、首次优化开始和设备通知拒绝码 6 缺失。J50c 在创建断网容器时明确指定原版值，启动及回收前复核网络命名空间和读值。原系统进程的末次事件样本中未见丢弃计数，三个缺失点和 115 条 ART 结果均有记录。此项观察仅覆盖采样窗口及该进程。网络管理服务就绪的真实错误仍可见。
+
+[参数生成器](../nas_profile.py)只输出当前分阶段实验的基础选项。可在主机上单独检查下列示例。实际使用时由外层从可调度集合选择相邻且物理核不同的 CPU 对，核对参数生成成功后将每一行作为一个参数传给 Docker。
+
+```bash
+python3 -B aosp/container17/diagnostic/nas_profile.py 0-1
+```
+
+固定只读根、断网、私有 cgroup 命名空间、资源限制、队列和六个临时挂载。生成器不执行 Docker 命令。实例标签、镜像、私有资源路径、额外能力和服务启动顺序由隔离试验单独管理。启动后核对实际 CPU 集合、资源限额、隔离边界和宿主参数。撤销时销毁本轮副本，原镜像和新建实例不继承此配置。
+
 ## 运行边界与回退
 
 实测使用只读根、无网络、默认 seccomp、2 个 CPU、1 GiB 内存和 512 个 PID 上限。仅测试容器曾使用 SYS_ADMIN、BLOCK_SUSPEND、apparmor=unconfined、nice=40:40、私有可写 system 和 apps 子组及三个临时 Binder 节点。测试不连接宿主显卡、输入或音频设备。这些权限不随代码提交自动授予。
@@ -250,6 +290,14 @@ J45b 的原 Launcher3 在用户解锁前后保留了同一目录，数据库属�
 | J46a 锁屏 | `9bac9193a274e083704cefc07196ef000da537f96becf4da880000ce952d26f6` |
 | J46a 桌面 | `beb44abb636910eaa24b783a8df74bd7ea403373f3cd5fcfed88901bc15b4085` |
 | J46a 桌面复拍 | `035260eac356b6c5fc02e0c202bff1ae458adc892284b55bd0ea22d10cf87045` |
+| J48c 临时图层工具 JAR | `ab545b6fee4aea1504e169c235601160bcab605d842eed134f1febf2cc39b406` |
+| J48c 色块出现前与撤销后 | `93b19478cff39f5f71d268307407f0c208ae158fd781bfd6c4bd286686ce2b11` |
+| J48c 红色图层 | `8e0af47eb213e3fdd1ac596df36653ad5d122b16674c28eea50b9cf6ebde185a` |
+| J48c 绿色图层 | `e6ac86228ebb7967ccfee52f89e6bd757b69bd2a32cd82dbdf599dabc0f8cb00` |
+| J48c 撤去背景后 | `5e39d210c834592082d01f5d90c776e24f648c4c09ecee70371971b37de30b28` |
+| J49a、J50c 输入法服务管理器 | `ca6bb8a38490428a897827ce32d1eb76a72e1b6ef9be91420700f84466d82fcc` |
+| J50a、J50c 诊断服务包 | `5da4326f10eea7d5422d97c4ebe01a29c79bb79239d9a59b083474252a33bfc7` |
+| J50c 分阶段脚本 | `6c432c69147051044e2d64b1bd0485eeaedc208211ed29d1aa6986f887aaecaa` |
 | J45a 测试 installd | `5c5eec61fe8027dac150850771f5cd4bdd6feae7a6ce99ba20b213a6c9dacd9e` |
 | J45a 服务管理器 | `d1d9a17d07f4f91547cbf0067eed21ef334026ee8c8411f68ac1713ac9e16139` |
 | J44a 服务管理器 | `231fc9d4ee8c567fd0564f5210a6944826ffae0773368d399ffe929c38d61a1f` |
@@ -288,3 +336,11 @@ J45b 的原 Launcher3 在用户解锁前后保留了同一目录，数据库属�
 | DNS 与 ART 摘要 | `e4416caed9fda139e998171d6b34cd845b0f062592df12835873ab10cab03a0e` |
 | 动态开机标志摘要 | `2ace9634a23bf69d45dd23f0d64dd83c6876e9b01884f0fc4c3f350f9ee7eb77` |
 | 软件音频与配套设备摘要 | `4109c0b89d55e0116a3fd868d8d62c8e2c3735844319ef7cf52da65e283fd747` |
+
+## 从分阶段脚本到集成镜像
+
+[集成版](../../desktop/README.md)按 [J52a 和 I 系列台账](../../../../docs/container17/progress.md#nas-离线集成镜像)区分静态构建输入、实例资源和观测。主机不再逐个拉起 Android 服务。启动时 Android init 执行编排、等服务就绪、核对原系统进程并按正常输入路径取得桌面焦点。宿主保留实例资源核验、就绪确认与退出回收。
+
+J52a 的早期 CE 检查在 `cm17.test.art` 触发前执行。原日志显示两个 stat 都因目录缺失失败，空输出恰好相等。该处不再用作身份依据。后续 `app_mirrors.sh` 的源目录和挂载核验，以及用户解锁、桌面窗口和截屏有独立证据。集成入口等 ART 完成后先确认各路径是目录且不是符号链接，再核对设备号与 inode。
+
+I 系列保留 J52a 的闹钟修复及原版锁屏返回值，移除两个测试闹钟和锁屏读取观测。健康检查只读取真实状态。分阶段闹钟实收时间、双色图层切换和输入法交互结果不计作集成版重测。

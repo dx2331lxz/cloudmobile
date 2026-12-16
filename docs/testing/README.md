@@ -11,7 +11,7 @@
 | [仓库](../../tests/test_repository.py) | 4 | 0 | 忽略文件、脚本语法、文档路径与 Compose 默认隔离 |
 | [知识检索](../../tests/test_knowledge.py) | 7 | 0 | 状态隔离、摘要变更、重复记录与字段、私有来源拦截、路径边界和实际检索 |
 | [协作流程](../../tests/test_agent_workflows.py) | 2 | 0 | 技能目录和入口、Issue 表单中的决策等级与测试等级 |
-| [AOSP](../../aosp/test_verify.py) | 10 | 0 | 锁定清单、异常导出、Cuttlefish 与独立容器产品的启动属性和指纹，容器 vendor 日期须匹配平台 |
+| [AOSP](../../aosp/test_verify.py) | 14 | 0 | 锁定清单、异常导出、Cuttlefish 与独立容器产品的启动属性和指纹，容器 vendor 日期须匹配平台，动画须正常退出，拒绝重复必需属性 |
 | [容器归档](../../aosp/test_link_metadata.py) | 6 | 0 | 硬链接文件能力、符号链接模式、Android 配置目录、ProtoLog 单项修订和异常路径 |
 | [容器 APEX](../../aosp/test_apex.py) | 3 | 0 | 分区与版本映射、重复和非法条目、缺少必需模块时拒绝发布清单 |
 | [容器启动配置](../../aosp/test_diagnostic_rc.py) | 11 | 0 | logd、odsign、离线触发、双 Zygote 调度和默认挂载视图、SYS_ADMIN 范围、lmkd 与 SurfaceFlinger 能力差分、进程日志隔离和开关匹配 |
@@ -44,7 +44,13 @@
 | [NAS 内存统计](../../aosp/test_nas_vmap.py) | 3 | 0 | VMAP_STACK 与 GPU 读取分支、原始输入和错误路径 |
 | [NAS 用户目录](../../aosp/test_nas_vold.py) | 3 | 0 | 用户 0 路径、APEX 清单与运行环境反例 |
 | [NAS 桌面数据](../../aosp/test_nas_installd.py) | 3 | 0 | 标签预读、ENOENT 与 ENODATA、包名、身份和目录属主 |
-| **合计** | **183** | **3** | 181 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
+| [NAS 输入法与审计](../../aosp/test_nas_ime.py) | 2 | 0 | 实时包身份、目录属主、服务发布、查询边界与四种编译配置下的调用方审计 |
+| [NAS 已知图层](../../aosp/test_nas_layer.py) | 7 | 0 | 原始截屏格式、双色图层坐标、全帧比对、单像素错误和移除后恢复 |
+| [NAS 早期错误上报](../../aosp/test_nas_dropbox.py) | 4 | 0 | 原路径复现、系统进程身份与阶段、服务发布、异常和真实返回值传递 |
+| [NAS 离线配置](../../aosp/test_nas_profile.py) | 4 | 0 | 对照全部 19 个选项，拒绝错误的 CPU 列表、额外参数和部分输出 |
+| [集成镜像桌面](../../aosp/test_nas_desktop.py) | 6 | 0 | 只读核对启动属性、单一进程、用户 0 和真实前台窗口。拒绝仅有 Launcher3 应用记录或通知栏遮挡 |
+| [容器存活](../../aosp/test_nas_live.py) | 6 | 0 | 五进程 PID 与启动时刻、动画重启、ADB、任务和内存事件。正常休眠和切换应用时后台存活检查仍可通过 |
+| **合计** | **216** | **3** | 214 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
 
 另有 [5 项 Rust 用户初始化状态测试](../../aosp/container17/diagnostic/nas/README.md#用户-0-首次初始化)和 1 项指定 `CM17_INSTALLD_R2_ROOT` 后运行的 installd 源码差分，2026-12-16 独立通过，未计入表中合计。
 
@@ -108,6 +114,7 @@ build/venv/bin/python tools/check.py --private --lint
 | [J16 离线 DNS 原型](../../aosp/container17/README.md#j16-离线-dns-原型) | 改动解析器、离线回调、代理套接字或服务注册策略 | 2026-12-16 [首次独立容器](../../aosp/container17/README.md#离线-dns-首次独立容器验证)注册 netd 后收到 SIGABRT，未发布 dnsresolver。[代理构造回归](../../aosp/container17/README.md#dns-代理构造回归)在两台主机核验 r2 原生初始化、32 组回调、监听和发布故障及 9 组开表错误的负 errno 与中止。实际失败点、客户端身份、持续存活和联合启动仍未验证 |
 | [离线 DNS 专用库](../../aosp/container17/README.md#离线-dns-专用库对照) | 改动专用库构建、错误范围、进程判别或代理命令回复 | 2026-12-16 原版模块与封存库摘要一致，诊断库独立重链。macOS 与 Linux 对照九组已知错误、五个命令体、拒绝回复与写失败、24 组异常、18 组错误身份和六组变化的错误码。实际加载、代理收发和 Binder 发布未验收 |
 | [NAS 离线联合测试](../../aosp/container17/diagnostic/nas/README.md) | 变更软件显示、DNS 助手、监听条件、媒体路由、功能声明或私有 cgroup | 2026-12-16 J17c 的三帧动态标志、网络服务归属与 ART 严格检查通过。J19a 完成软件音频初始化，PSI2 验证 lmkd 监控私有 system 子组。未测真实联网、音频播放和内存压力 |
+| [NAS 集成桌面](../../aosp/container17/desktop/README.md) | 改入口、系统文件、镜像参数、健康与回收 | [I3a、I4a、I4b](../container17/progress.md#nas-离线集成镜像) 全新临时卷自动开机和进入桌面。确认五个进程的 PID 与启动时刻、动画、用户、前台焦点、相隔 150 秒的两张桌面截图、Docker 健康、资源事件和退出回收。I4c 另通过普通启动和 Ctrl+C 回收。仅覆盖现有 NAS |
 | [NAS 用户与应用启动](../../aosp/container17/diagnostic/nas/README.md#j46a-亮屏与桌面) | 变更 Gatekeeper、用户目录、应用隔离、Binder 查询或闹钟分发 | 2026-12-16 J46a 分阶段退出 0。双路实收，阶段 1000、APEX 通知、用户 0 解锁和两次闹钟状态读取正常。原系统进程、双 Zygote、SystemUI 和 Launcher3 同轮身份一致，匹配两张桌面截图。未测文件级加密、持久化、完整冷启动与控制台交互 |
 | [备用闹钟对照](../../aosp/container17/diagnostic/compare_nas_alarm.py) | 变更备用 Handler、内核状态查询与探针 | JDK 17 从锁定的 r2 源文件抽取两版方法。原版纯监听器触发空指针。修改后投递顺序、取消、失效监听器、服务、广播、空批和再次调度通过。无驱动时不读内核，有驱动的替身调用顺序与输出一致。未测休眠与真实唤醒 |
 | 模拟器与 JNI | SDK、运行时或探针变化 | 核对版本和 ABI，记录进程映射及 JNI 结果 |

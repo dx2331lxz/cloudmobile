@@ -2,13 +2,15 @@
 
 在 Linux x86_64 或 macOS 上从仓库根目录执行。日常主机检查需要 Git、Bash、Python 3.11 或 3.12、CMake 3.25 以上、Ninja、支持 C++20 的编译器，以及能生成 Android 目标文件的 Clang 和 LLD。首次配置会联网获取测试依赖。无需 Android SDK、设备、Docker 或特权权限。
 
+Android 17 的 [DropBox 对照](../../aosp/test_nas_dropbox.py)使用 JDK 17 或更新版本。可通过 `JAVA_HOME` 指向已安装的 JDK。缺少 JDK 时单独运行这组测试会报告跳过，统一检查会将此视为意外跳过并返回失败。
+
 ## 1. 准备工具
 
 Ubuntu 24.04 可使用以下软件包。
 
 ```bash
 sudo apt-get update
-sudo apt-get install git cmake ninja-build python3-venv clang-18 lld-18 clang-format-18 clang-tidy-18
+sudo apt-get install git cmake ninja-build python3-venv clang-18 lld-18 clang-format-18 clang-tidy-18 openjdk-17-jdk-headless
 export PATH="/usr/lib/llvm-18/bin:$PATH"
 export CC=clang-18 CXX=clang++-18
 ```
@@ -16,7 +18,8 @@ export CC=clang-18 CXX=clang++-18
 macOS 使用已配置的 Command Line Tools 和 Homebrew LLVM。显式选择同一工具链的 C 和 C++ 编译器。默认 Apple Clang 找不到标准头文件时也可采用这组配置。
 
 ```bash
-brew install cmake ninja llvm lld
+brew install cmake ninja llvm lld openjdk@17
+export JAVA_HOME="$(brew --prefix openjdk@17)"
 export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
 export CC="$(brew --prefix llvm)/bin/clang"
 export CXX="$(brew --prefix llvm)/bin/clang++"
