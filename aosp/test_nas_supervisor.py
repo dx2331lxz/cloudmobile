@@ -36,8 +36,10 @@ docker() {
                 if [[ $* == *State.Health* ]]; then
                     if [[ $FAIL == stopped ]]; then echo 'false 0 false healthy'
                     else echo 'true 77 false healthy'; fi
-                    [[ $FAIL != query ]]
-                    return
+                    # A bare return inside the EXIT trap can restore the
+                    # status from before the trap instead of the query's.
+                    if [[ $FAIL == query ]]; then return 1; fi
+                    return 0
                 fi
                 echo true
                 return 0
@@ -134,6 +136,8 @@ exit 0
                                     text=True, timeout=5)
             if check:
                 self.assertEqual("PASS automatic desktop" in result.stdout, not fail, result.stderr)
+                if fail in ("query", "stopped"):
+                    self.assertIn("Missing final Android liveness or cgroup evidence", result.stderr)
                 self.assertFalse((root / "work/stream").exists())
             elif fail:
                 self.assertIn("Cleanup incomplete", result.stderr)
