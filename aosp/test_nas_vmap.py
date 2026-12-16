@@ -53,6 +53,7 @@ class VmapTests(unittest.TestCase):
 #include <cassert>
 #include <cerrno>
 #include <map>
+#include <stdint.h>
 #include <string>
 using status_t = int;
 static int status, uid = 1000;
