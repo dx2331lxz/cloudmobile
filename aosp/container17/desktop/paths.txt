@@ -1,0 +1,76 @@
+initrc system/etc/init
+bin/init system/bin/init
+bin/libc.so system/lib64/bootstrap/libc.so
+bin/cm17-apex system/bin/cm17-apex
+bin/scope-psi system/bin/cm17-scope
+bin/libandroid_runtime.so system/lib64/libandroid_runtime.so
+bin/cm17-offline-dns system/bin/cm17-offline-dns
+bin/manager-netd system/bin/servicemanager
+apex
+bin/vold system/bin/vold
+bin/vold_prepare_subdirs system/bin/vold_prepare_subdirs
+bin/installd system/bin/installd
+bin/keystore2 system/bin/keystore2
+bin/libbinder.so system/lib64/cm17/libbinder.so
+aux/vendor-build.prop vendor/build.prop
+aux/manifest.xml vendor/etc/vintf/manifest.xml
+aux/keymint.rc vendor/etc/init/cm17-keymint.rc
+bin/android.hardware.security.keymint-service.nonsecure vendor/bin/hw/android.hardware.security.keymint-service.nonsecure
+vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm
+vendor/bin/hw/android.hardware.graphics.composer3-service.ranchu
+vendor/etc/vintf/manifest/allocator.xml
+vendor/etc/vintf/manifest/hwc3.xml
+vendor/etc/vintf/manifest/mapper.minigbm.xml
+vendor/lib64/android.hardware.common-V2-ndk.so
+vendor/lib64/android.hardware.drm.common-V1-ndk.so
+vendor/lib64/android.hardware.graphics.allocator-V2-ndk.so
+vendor/lib64/android.hardware.graphics.allocator-V3-ndk.so
+vendor/lib64/android.hardware.graphics.allocator@2.0.so
+vendor/lib64/android.hardware.graphics.allocator@3.0.so
+vendor/lib64/android.hardware.graphics.allocator@4.0.so
+vendor/lib64/android.hardware.graphics.common-V7-ndk.so
+vendor/lib64/android.hardware.graphics.common@1.0.so
+vendor/lib64/android.hardware.graphics.common@1.1.so
+vendor/lib64/android.hardware.graphics.common@1.2.so
+vendor/lib64/android.hardware.graphics.composer3-V6-ndk.so
+vendor/lib64/android.hardware.graphics.composer@2.1-resources.so
+vendor/lib64/android.hardware.graphics.composer@2.1.so
+vendor/lib64/android.hardware.graphics.composer@2.2-resources.so
+vendor/lib64/android.hardware.graphics.composer@2.2.so
+vendor/lib64/android.hardware.graphics.mapper@2.0.so
+vendor/lib64/android.hardware.graphics.mapper@2.1.so
+vendor/lib64/android.hardware.graphics.mapper@3.0.so
+vendor/lib64/android.hardware.graphics.mapper@4.0.so
+aux/SwiftShader.ini SwiftShader.ini
+vendor/lib64/hw/vulkan.pastel.so
+vendor/lib64/libGLESv1_enc.so
+vendor/lib64/libGLESv2_enc.so
+vendor/lib64/libOpenglCodecCommon.so
+vendor/lib64/libOpenglSystemCommon.so
+vendor/lib64/lib_renderControl_enc.so
+vendor/lib64/libdmabufheap.so
+vendor/lib64/libdrm.so
+vendor/lib64/libgralloctypes.so
+vendor/lib64/libhardware.so
+vendor/lib64/libjsoncpp.so
+bin/libminigbm_gralloc.so vendor/lib64/libminigbm_gralloc.so
+vendor/lib64/libminigbm_gralloc4_utils.so
+vendor/lib64/libui.so
+vendor/lib64/mapper.minigbm.so
+vendor/bin/hw/android.hardware.health-service.example
+vendor/bin/hw/android.hardware.power-service.example
+vendor/etc/vintf/manifest/android.hardware.health-service.example.xml
+vendor/etc/vintf/manifest/power-default.xml
+vendor/lib64/android.hardware.common.fmq-V1-ndk.so
+vendor/lib64/android.hardware.health-V5-ndk.so
+vendor/lib64/android.hardware.power-V7-ndk.so
+vendor/lib64/libfmq.so
+vendor/lib64/libpng.so
+aux/system.prop system/build.prop
+bin/android.software.companion_device_setup.xml system/etc/permissions/android.software.companion_device_setup.xml
+bin/android.software.app_widgets.xml system/etc/permissions/android.software.app_widgets.xml
+bin/cm17-gatekeeper system/bin/cm17-gatekeeper
+bin/gk.xml vendor/etc/vintf/manifest/gk.xml
+bin/gk-secret.xml vendor/etc/vintf/manifest/gk-secret.xml
+bin/cm17-audio system/bin/cm17-audio
+bin/cm17-audio.xml vendor/etc/vintf/manifest/cm17-audio.xml

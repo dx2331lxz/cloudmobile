@@ -1,0 +1,28 @@
+# The host supplies only instance-specific resources. PID 1 starts the entire Android stack.
+# Keep offline.rs mount checks intact. Bind from the read-only image itself.
+on early-init
+    mount none /vendor/etc/vintf/manifest.xml /vendor/etc/vintf/manifest.xml bind
+    mount none /vendor/bin/hw/android.hardware.security.keymint-service.nonsecure /vendor/bin/hw/android.hardware.security.keymint-service.nonsecure bind
+    mount none /system/bin/keystore2 /system/bin/keystore2 bind
+
+on init
+    mkdir /data/misc/adb 0700 system system
+    start cm17-desktop
+
+service cm17-desktop /system/bin/sh /system/etc/cm17/boot.sh
+    user root
+    group root
+    disabled
+    oneshot
+
+service cm17-early /system/bin/vdc keymaster earlyBootEnded
+    user system
+    group system
+    disabled
+    oneshot
+
+service cm17-welcome /system/bin/sh /system/etc/cm17/welcome.sh
+    user system
+    group graphics
+    disabled
+    oneshot
