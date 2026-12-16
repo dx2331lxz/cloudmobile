@@ -14,16 +14,24 @@ until wake=$(getprop cm17.desktop.wake) && [ "$wake" = sent ]; do
     sleep .5
 done
 sleep 2
-swipe=no
+next=1
 while [ "$SECONDS" -lt "$end" ]; do
     if sh "$health"; then
         setprop cm17.desktop.focus home
         exit 0
     fi
-    if [ "$swipe" = no ] && sh "$health" --shade; then
-        setprop cm17.desktop.focus shade
-        swipe=yes
+    # A gesture during the first SystemUI transition can leave the shade up.
+    # Never authorize the next gesture from a stale snapshot or an old reply.
+    if [ "$next" -le 3 ] && sh "$health" --shade; then
+        setprop cm17.desktop.focus "shade$next"
+        until ack=$(getprop cm17.desktop.wake) && [ "$ack" = "done$next" ]; do
+            test "$SECONDS" -lt "$end"
+            sleep .3
+        done
+        next=$((next + 1))
+        sleep 2
+    else
+        sleep 1
     fi
-    sleep 1
 done
 exit 1

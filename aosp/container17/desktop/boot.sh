@@ -229,14 +229,19 @@ expect 1800000 cmd settings --user 0 get system screen_off_timeout
 cmd input keyevent KEYCODE_WAKEUP
 setprop cm17.desktop.wake sent
 end=$((SECONDS + 55))
-swipe=no
+next=1
 until prop cm17.desktop.focus home; do
-    if [ "$swipe" = no ] && prop cm17.desktop.focus shade; then
+    if [ "$next" -le 3 ] && prop cm17.desktop.focus "shade$next"; then
         prop ro.cm17.blank_ce 1
         expect "$server" pidof system_server
+        for app in com.android.systemui com.android.launcher3; do
+            app_pid=$(cut -d: -f1 "$state/$app")
+            expect "$app_pid" pidof "$app"
+        done
         cmd input touchscreen swipe 360 1080 360 215 320
-        swipe=yes
-        echo 'cm17-desktop swipe'
+        echo "cm17-desktop swipe $next"
+        setprop cm17.desktop.wake "done$next"
+        next=$((next + 1))
     fi
     test "$SECONDS" -lt "$end"
     sleep .3
