@@ -99,6 +99,6 @@ Blueprint 用 `env -i` 启动 soong_build，外层设置的 GOMEMLIMIT 不会传
 
 [CPU 离屏绘图](container17/README.md#cpu-离屏绘图)的两帧像素校验通过。[图形独立实验 B2](container17/README.md#合成器与图形缓冲区)使用 VKMS 枚举显示。[联合实验](container17/README.md#系统服务与图形联合验证)在 J12 至 J16 先后遇到黑屏、ART 路径错误和网络依赖缺失。
 
-2026-12-16 [NAS 断网分阶段验证](container17/diagnostic/nas/README.md)已显示开机动画，ART 首次优化严格检查通过，原 SystemServer 已启动 ConnectivityService 和 AudioService。J19a 在 BiometricService 构造时因缺少 Gatekeeper 退出。完整开机未通过，见[任务树](../docs/container17/milestones.md)。
+2026-12-16 [NAS 断网分阶段验证](container17/diagnostic/nas/README.md)首次进入真实 Launcher3 桌面。J46a 原 SystemServer 收到两类闹钟，阶段 1000 返回，动画自然停止。用户 0 解锁后，SystemUI 与 Launcher3 各启动一次，上滑后桌面获得焦点。其他应用仍有异常，完整冷启动与控制台交互待验收，见[近期联测](../docs/container17/progress.md#nas-断网闹钟与应用联测)。
 
 [ReDroid 对照及单次 Linux 实验](container17/README.md#zygote-挂载隔离与-redroid-对照)未发现两份 Android 17 补丁直接修改 Zygote 的挂载空间创建。非特权实验在建立用户映射时被拒。后续 Docker 探针在额外授予 SYS_ADMIN 并解除该容器 AppArmor 限制后验证了两个 Linux 子进程的挂载隔离。

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import zipfile
 
 
@@ -21,7 +22,15 @@ NET = STATS / "NetworkStatsService.java"
 IFACE = STATS / "BpfInterfaceMapHelper.java"
 CS = JAVA / "ConnectivityService.java"
 CS_DIGEST = "b6812bf4b2f223328ba2d083cf35b64ac8cb55ff86aae6d38e40821599cd7db9"
+PERMISSIONS = JAVA / "connectivity/PermissionMonitor.java"
+PERMISSIONS_DIGEST = "eb5fd25686c1c067cbf69a0ef2c449dfd0de72a47abda09ec8aaea3d851e3cca"
 LOCALNET_MARKER = "Offline only: local network event listener unavailable"
+ALERT_MARKER = "Offline only: netd rejected the global bandwidth alert"
+PROFILE_MARKER = "Offline only: netd rejected an empty network allowlist"
+NOTICE_MARKER = "Offline only: netd rejected the UID permission notification"
+LOOPBACK_MARKER = "Offline only: loopback event ring buffer unavailable"
+TRANSPORT_MARKER = "Offline only: no interfaces for transport"
+UID_STATS_MARKER = "Offline only: UID traffic statistics unavailable"
 SERVER_SOURCES = (BPF, CLAT, NET, IFACE)
 INPUTS = {
     TEST: "6e7bd79e3f115965f0636cd6890b8c3f60321e438d820798e1f5f8a9be946f2d",
@@ -86,7 +95,13 @@ def edit_localnet(text):
         } else {
             mLocalNetEventListener = null;
         }"""
-    new = """        if (android.os.Process.myUid() != 1000 || !"userdebug".equals(android.os.Build.TYPE)
+    new = offline_guard() + """        android.util.Log.w("CM17Maps", "Offline only: local network event listener unavailable");
+        mLocalNetEventListener = null;"""
+    return replace(text, old, new)
+
+
+def offline_guard():
+    return """        if (android.os.Process.myUid() != 1000 || !"userdebug".equals(android.os.Build.TYPE)
                 || !new java.io.File("/.dockerenv").exists()
                 || new java.io.File("/sys/fs/bpf/netd_shared").exists()) {
             throw new IllegalStateException("Expected isolated userdebug SystemServer");
@@ -110,30 +125,126 @@ def edit_localnet(text):
         } catch (java.io.IOException cmException) {
             throw new IllegalStateException("Cannot confirm isolated network", cmException);
         }
-        android.util.Log.w("CM17Maps", "Offline only: local network event listener unavailable");
-        mLocalNetEventListener = null;"""
+"""
+
+
+def edit_global_alert(text):
+    """Keep the real netd call and provider callbacks. Only accept an explicit offline refusal."""
+    call = "            mNetd.bandwidthSetGlobalAlert(mGlobalAlertBytes);\n"
+    handler = "        } catch (IllegalStateException e) {"
+    old = call + handler
+    new = (call + "        } catch (UnsupportedOperationException cmRefusal) {\n"
+           + textwrap.indent(offline_guard(), "    ")
+           + f'            android.util.Log.w("CM17Maps", "{ALERT_MARKER}", cmRefusal);\n' + handler)
     return replace(text, old, new)
 
 
-def prepare(work, *, nas_offline=False):
+def edit_empty_profiles(text):
+    """No network agents in this fixture. Never suppress a refused nonempty update."""
+    call = "            mNetd.setNetworkAllowlist(configs.toArray(new NativeUidRangeConfig[0]));\n"
+    handler = "        } catch (ServiceSpecificException e) {"
+    new = (call + "        } catch (UnsupportedOperationException cmRefusal) {\n"
+           + "            if (!configs.isEmpty()) throw cmRefusal;\n"
+           + textwrap.indent(offline_guard(), "    ")
+           + f'            android.util.Log.w("CM17Maps", "{PROFILE_MARKER}", cmRefusal);\n' + handler)
+    return replace(text, call + handler, new)
+
+
+def edit_permission_notices(text):
+    """Report both rejected add notifications. Leave revocations and permission decisions intact."""
+    start = "            if (add) {\n"
+    end = "            } else {\n                mNetd.networkClearPermissionForUser(toIntArray(network));"
+    old = new = start
+    for name in ("network", "system"):
+        call = f"mNetd.networkSetPermissionForUser(PERMISSION_{name.upper()}, toIntArray({name}));"
+        old += f"                {call}\n"
+        new += ("                try {\n"
+                f"                    {call}\n"
+                "                } catch (UnsupportedOperationException cmRefusal) {\n"
+                + textwrap.indent(offline_guard(), " " * 12)
+                + f'                    android.util.Log.w("CM17Maps", "{NOTICE_MARKER} ({name})", cmRefusal);\n'
+                "                }\n")
+    return replace(text, old + end, new + end)
+
+
+def edit_loopback(text):
+    """The r2 native poller aborts if the kernel map is absent. Check isolation before omitting it."""
+    start = "        if (SdkLevel.isAtLeastC()) {\n"
+    old = start + "            mDeps.initLoopbackEventConsumer();\n        }"
+    new = (start + textwrap.indent(offline_guard(), "    ")
+           + f'            android.util.Log.w("CM17Maps", "{LOOPBACK_MARKER}");\n        }}')
+    return replace(text, old, new)
+
+
+def edit_empty_transport(text):
+    """An empty transport filter cannot match any rows, even before the BPF map swap."""
+    start = ("        PermissionUtils.enforceNetworkStackPermission(mContext);\n        try {\n"
+             "            final String[] ifaceArray = getAllIfacesSinceBoot(transport);\n")
+    read = "            final NetworkStats stats = getNetworkStatsUidDetail(ifaceArray);"
+    new = (start + "            if (ifaceArray.length == 0) {\n"
+           + textwrap.indent(offline_guard(), "        ")
+           + f'                android.util.Log.w("CM17Maps", "{TRANSPORT_MARKER} " + transport);\n'
+           "                return new NetworkStats(SystemClock.elapsedRealtime(), 0);\n"
+           "            }\n" + read)
+    return replace(text, start + read, new)
+
+
+def edit_uid_stats(text):
+    """Preserve r2 access checks. A missing map is a read error, not a zero-valued UID."""
+    access = """    public StatsResult getUidStats(int uid) {
+        final int callingUid = Binder.getCallingUid();
+        if (callingUid != android.os.Process.SYSTEM_UID && callingUid != uid) {
+            return null;
+        }
+"""
+    read = "        return getStatsResultFromEntryOrNull(mDeps.nativeGetUidStat(uid));\n    }"
+    unavailable = ('        if (!new java.io.File("/sys/fs/bpf/netd_shared").exists()) {\n'
+                   + textwrap.indent(offline_guard(), "    ")
+                   + f'            android.util.Log.w("CM17Maps", "{UID_STATS_MARKER}");\n'
+                   "            return null;\n        }\n")
+    return replace(text, access + read, access + unavailable + read)
+
+
+def prepare(work, *, nas_offline=False, offline_alert=False, empty_profiles=False,
+            permission_notices=False, offline_loopback=False, empty_transport=False, offline_uid_stats=False):
+    if not nas_offline and (offline_alert or empty_profiles or permission_notices
+                            or offline_loopback or empty_transport or offline_uid_stats):
+        raise ValueError("These diagnostics require the offline NAS fixture")
     inputs = INPUTS | {CS: CS_DIGEST} if nas_offline else INPUTS
+    if permission_notices:
+        inputs = inputs | {PERMISSIONS: PERMISSIONS_DIGEST}
     for path, expected in inputs.items():
         if path.is_symlink() or digest(path) != expected:
             raise ValueError(f"Unexpected r2 input {path}")
     if nas_offline:
-        (work / CS.name).write_text(edit_localnet(CS.read_text()))
+        text = edit_localnet(CS.read_text())
+        if offline_loopback:
+            text = edit_loopback(text)
+        (work / CS.name).write_text(edit_empty_profiles(text) if empty_profiles else text)
+    if permission_notices:
+        (work / PERMISSIONS.name).write_text(edit_permission_notices(PERMISSIONS.read_text()))
     for path in SERVER_SOURCES:
-        (work / path.name).write_text(edit(path, path.read_text()))
+        text = edit(path, path.read_text())
+        if offline_alert and path == NET:
+            text = edit_global_alert(text)
+        if empty_transport and path == NET:
+            text = edit_empty_transport(text)
+        if offline_uid_stats and path == NET:
+            text = edit_uid_stats(text)
+        (work / path.name).write_text(text)
     for name in ("OfflineMaps.java", "OfflineMapRuntime.java"):
         shutil.copyfile(HERE / name, work / name)
 
 
-def build(parent, *, nas_offline=False):
+def build(parent, *, nas_offline=False, offline_alert=False, empty_profiles=False,
+          permission_notices=False, offline_loopback=False, empty_transport=False, offline_uid_stats=False):
     if not re.fullmatch(r"/[a-zA-Z0-9._/-]+", str(parent)) or not parent.is_absolute():
         raise ValueError("Expected an absolute build directory")
     work = Path(tempfile.mkdtemp(prefix="maps-", dir=parent))
     print(work, flush=True)
-    prepare(work, nas_offline=nas_offline)
+    prepare(work, nas_offline=nas_offline, offline_alert=offline_alert, empty_profiles=empty_profiles,
+            permission_notices=permission_notices, offline_loopback=offline_loopback,
+            empty_transport=empty_transport, offline_uid_stats=offline_uid_stats)
     if digest(OUTPUT) != STOCK:
         raise ValueError("Stock service JAR mismatch")
     # Only query the local graph. Never run the unmodified actions against the product output.
@@ -145,6 +256,8 @@ def build(parent, *, nas_offline=False):
         raise ValueError("Inspect changed r2 actions before replay")
     lines = actions.splitlines()
     server = (BPF, CLAT, CS) if nas_offline else (BPF, CLAT)
+    if permission_notices:
+        server += (PERMISSIONS,)
     for i, sources in enumerate((server, (NET, IFACE))):
         rsp = Path(str(PRE[i]) + ".rsp").read_text().split()
         for path in sources:
@@ -179,6 +292,18 @@ def build(parent, *, nas_offline=False):
         markers = [b"TestBpfMap", b"OfflineMaps;", b"CM17Maps"]
         if nas_offline:
             markers.append(LOCALNET_MARKER.encode())
+        if offline_alert:
+            markers.append(ALERT_MARKER.encode())
+        if empty_profiles:
+            markers.append(PROFILE_MARKER.encode())
+        if permission_notices:
+            markers.append(NOTICE_MARKER.encode())
+        if offline_loopback:
+            markers.append(LOOPBACK_MARKER.encode())
+        if empty_transport:
+            markers.append(TRANSPORT_MARKER.encode())
+        if offline_uid_stats:
+            markers.append(UID_STATS_MARKER.encode())
         for marker in markers:
             if marker not in candidate.read("classes.dex") or marker in original.read("classes.dex"):
                 raise ValueError(f"Unexpected DEX contents for {marker!r}")
@@ -192,5 +317,20 @@ if __name__ == "__main__":
     parser.add_argument("output_parent", type=Path)
     parser.add_argument("--nas-offline", action="store_true",
                         help="Use the guarded null local-network listener in the isolated NAS copy")
+    parser.add_argument("--offline-alert", action="store_true",
+                        help="Handle a refused global alert only in the verified offline NAS environment")
+    parser.add_argument("--empty-profiles", action="store_true",
+                        help="Report an offline refusal only when the network allowlist is empty")
+    parser.add_argument("--permission-notices", action="store_true",
+                        help="Record refused network and system UID notifications in the offline NAS fixture")
+    parser.add_argument("--offline-loopback", action="store_true",
+                        help="Omit the unavailable loopback event consumer in the isolated NAS copy")
+    parser.add_argument("--empty-transport", action="store_true",
+                        help="Avoid a kernel stats swap when no transport interfaces exist in the NAS fixture")
+    parser.add_argument("--offline-uid-stats", action="store_true",
+                        help="Return unavailable for UID stats when the offline NAS fixture has no BPF maps")
     args = parser.parse_args()
-    build(args.output_parent.resolve(), nas_offline=args.nas_offline)
+    build(args.output_parent.resolve(), nas_offline=args.nas_offline, offline_alert=args.offline_alert,
+          empty_profiles=args.empty_profiles, permission_notices=args.permission_notices,
+          offline_loopback=args.offline_loopback, empty_transport=args.empty_transport,
+          offline_uid_stats=args.offline_uid_stats)

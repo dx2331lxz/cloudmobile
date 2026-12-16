@@ -9,6 +9,10 @@
 #include <string_view>
 #include <unistd.h>
 #include "binder_module.h"
+#ifdef CM17_NAS_DEVICE_REFUSAL
+#include <binder/Status.h>
+#include "device_notice.h"
+#endif
 
 namespace android::cm17 {
 constexpr std::u16string_view kMain = u"android.system.keystore2.IKeystoreService";
@@ -57,6 +61,9 @@ inline bool restricted(BBinder& object) {
     if (!active) return false;
     const auto& descriptor = object.getInterfaceDescriptor();
     const std::u16string_view name(descriptor.c_str(), descriptor.size());
+#ifdef CM17_NAS_FIRST_USER
+    if (name == u"android.system.keystore2.IKeystoreOperation") return true;
+#endif
     return selected(name) || (name == kLevel && levelEnabled());
 }
 
@@ -94,14 +101,78 @@ inline bool levelQuery(const String16& descriptor, uint32_t code, const Parcel& 
            data.compareData(expected) == 0;
 }
 
+#ifdef CM17_NAS_DEVICE_REFUSAL
+// This branch never dispatches to the authorization service. Only the encoding of
+// the error changes for r2 TrustManagerService's passwordless notification.
+inline status_t refuseNotice(const String16& descriptor, uint32_t code, const Parcel& data,
+                             Parcel* reply, uint32_t flags) {
+    static_assert(IBinder::FIRST_CALL_TRANSACTION + 1 == 2);
+    const auto* state = IPCThreadState::self();
+    const pid_t pid = state->getCallingPid();
+    const char* marker = getenv("CM17_NAS_DEVICE_REFUSAL");
+    if (!marker || std::string_view(marker) != "1" || !levelEnabled() ||
+        !deviceNotice({descriptor.c_str(), descriptor.size()}, code, state->getCallingUid(), pid,
+                      reply != nullptr, flags & IBinder::FLAG_ONEWAY, data.objectsCount()) ||
+        reply->dataSize() || reply->objectsCount() || data.isForRpc() ||
+        base::GetProperty("ro.cm17.offline_system_server", "") != "1") return PERMISSION_DENIED;
+    std::string stat;
+    if (!base::ReadFileToString("/proc/" + std::to_string(pid) + "/stat", &stat) ||
+        !originalServer(pid, base::GetProperty("ro.cm17.boot_server", ""), stat))
+        return PERMISSION_DENIED;
+    Parcel expected;
+    if (expected.writeInterfaceToken(descriptor) != OK || expected.writeInt32(0) != OK ||
+        expected.writeInt32(-1) != OK ||
+        !noticePrefix(data.data(), data.dataSize(), expected.data(), expected.dataSize()))
+        return PERMISSION_DENIED;
+    constexpr int32_t denied = 6;  // android.security.authorization.ResponseCode.PERMISSION_DENIED
+    const status_t result = binder::Status::fromServiceSpecificError(denied).writeToParcel(reply);
+    if (result != OK) return PERMISSION_DENIED;
+    reply->setDataPosition(0);
+    __android_log_print(ANDROID_LOG_INFO, "CM17Refusal", "pid=%d notice denied code=%d", pid, denied);
+    return result;
+}
+#endif
+
+#ifdef CM17_NAS_FIRST_USER
+inline bool firstUser(const String16& descriptor, uint32_t code, const Parcel& data,
+                      const Parcel& reply) {
+    const auto* state = IPCThreadState::self();
+    const pid_t pid = state->getCallingPid();
+    const char* marker = getenv("CM17_NAS_FIRST_USER");
+    if (!marker || std::string_view(marker) != "1" || !levelEnabled() ||
+        state->getCallingUid() != 1000 || pid <= 1 || data.isForRpc() || !data.dataSize() ||
+        data.objectsCount() || reply.dataSize() || reply.objectsCount() ||
+        base::GetProperty("ro.cm17.offline_system_server", "") != "1") return false;
+    std::string stat;
+    if (!base::ReadFileToString("/proc/" + std::to_string(pid) + "/stat", &stat) ||
+        !originalServer(pid, base::GetProperty("ro.cm17.boot_server", ""), stat)) return false;
+    const std::u16string_view name(descriptor.c_str(), descriptor.size());
+    if (firstUserMethod(name, code)) return true;
+    if (!deviceNotice(name, code, state->getCallingUid(), pid, true, false, 0)) return false;
+    // Only the non-null synthetic-password notification. Never copy its payload.
+    for (const int32_t bytes : {32, 64}) {
+        Parcel prefix;
+        if (prefix.writeInterfaceToken(descriptor) == OK && prefix.writeInt32(0) == OK &&
+            prefix.writeInt32(bytes) == OK &&
+            derivedNotice(data.data(), data.dataSize(), prefix.data(), prefix.dataSize(), bytes))
+            return true;
+    }
+    return false;
+}
+#endif
+
 inline bool check(const String16& descriptor, uint32_t code, const Parcel& data, Parcel* reply,
                   uint32_t flags) {
     static const bool control = checkUnrelatedObject();
     if (!control) return false;
     const bool metadata = code == IBinder::PING_TRANSACTION || code == IBinder::INTERFACE_TRANSACTION;
     const bool oneway = flags & IBinder::FLAG_ONEWAY;
-    const bool allowed = reply && !oneway && (metadata ? !data.dataSize() :
-                                               levelQuery(descriptor, code, data));
+    bool allowed = reply && !oneway && (metadata ? !data.dataSize() :
+                                         levelQuery(descriptor, code, data));
+#ifdef CM17_NAS_FIRST_USER
+    if (!allowed && !metadata && reply && !oneway)
+        allowed = firstUser(descriptor, code, data, *reply);
+#endif
     const auto* state = IPCThreadState::self();
     __android_log_print(ANDROID_LOG_INFO, "CM17Binder",
                         "%s uid=%u pid=%d sid=%d code=%u allow=%d%s",

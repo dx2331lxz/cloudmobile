@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复 [Android 17 NAS 离线测试](docs/container17/README.md)中备用闹钟的监听器分发和无驱动状态读取。J46a 首次通过分阶段启动，原 SystemUI 和 Launcher3 保持运行，空白锁屏上滑后进入桌面。完整冷启动与控制台交互仍待验收。
 - 增加 [Agent 知识分级与纠错规范](docs/knowledge/README.md)，在协作指南和 PR 模板中明确证据追溯、独立审查及负责人最终确认要求。
 - 增加[分级任务流程](docs/development/agent-workflow.md)、五项项目技能和[任务交接模板](docs/development/handoff.md)。在 Issue 和 PR 中分别记录决策等级、测试等级与审查提交。
 - 允许 Agent [按目标自主开发](docs/adr/0007-agent-autonomy.md)，L2、L3 无需先建 Issue 或逐项确认方案。普通本地调试取消次数门槛。

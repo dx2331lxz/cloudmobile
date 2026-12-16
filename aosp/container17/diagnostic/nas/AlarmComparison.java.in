@@ -1,0 +1,250 @@
+// Generated methods come from the pinned r2 source at test time.
+// Binder, tracing, wakelocks and time are local stand-ins. No system service is contacted.
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+class AlarmComparison {
+    static final int ALARM_EVENT = 1;
+    static final int ELAPSED_REALTIME = 3, ELAPSED_REALTIME_WAKEUP = 2;
+    boolean driver;
+    final List<Integer> reads = new ArrayList<>();
+    boolean isAlarmDriverPresent() {
+        return driver;
+    }
+    long getNextAlarm(int type) {
+        reads.add(type);
+        if (!driver) throw new IllegalStateException("missing alarm driver");
+        return type * 10L;
+    }
+    static class TimeUtils {
+        static void formatDuration(long value, java.io.PrintWriter pw) {
+            pw.print(value);
+        }
+    }
+    String dump(boolean patched) {
+        var output = new java.io.StringWriter();
+        var pw = new java.io.PrintWriter(output);
+        if (patched) {
+            // DUMP_FIXED
+        } else {
+            // DUMP_STOCK
+        }
+        return output.toString();
+    }
+    static void require(boolean b) {
+        if (!b)
+            throw new AssertionError();
+    }
+    final Object mLock = new Object();
+    final AlarmComparison mInjector = this, mDeliveryTracker = this, mHandler = this,
+                          mActivityManagerInternal = this;
+    static final boolean localLOGV = false, RECORD_ALARMS_IN_HISTORY = false,
+                         DEBUG_LISTENER_CALLBACK = false;
+    static final int TAG = 0, TICK_HISTORY_DEPTH = 1;
+    static class Trace {
+        static final int TRACE_TAG_POWER = 0;
+        static void traceBegin(int i, String s) {}
+        static void traceEnd(int i) {}
+    }
+    static class Slog {
+        static void i(int i, String s, Exception... e) {}
+        static void v(int i, String s) {}
+        static void w(int i, String s, Exception ex) {
+            throw new AssertionError(ex);
+        }
+    }
+    static class Intent {
+        static final int EXTRA_ALARM_COUNT = 1;
+        Object putExtra(int i, int count) {
+            require(count == 1);
+            return this;
+        }
+    }
+    static class AlarmHandler {
+        static final int LISTENER_TIMEOUT = 1;
+    }
+    static class Bundle {
+        Bundle toBundle() {
+            return this;
+        }
+    }
+    static final Bundle mActivityOptsRestrictBal = new Bundle(),
+                        mBroadcastOptsRestrictBal = new Bundle();
+    final Intent mBackgroundIntent = new Intent();
+    final Object mListenerDeathRecipient = new Object(), mTimeTickTrigger = new Object();
+    final AlarmComparison mConstants = this, mWakeLock = this;
+    int LISTENER_TIMEOUT = 99, mNextTickHistory, mBroadcastRefCount, mSendCount, mSendFinishCount,
+        mListenerCount, mListenerFinishCount;
+    long[] mTickHistory = new long[1];
+    long mLastAlarmDeliveryTime;
+    int rearm, clocks, debits, removed, timeouts, released;
+    long getElapsedRealtimeMillis() {
+        return 42;
+    }
+    void release() {
+        released++;
+    }
+    void noteAlarmStart(Object... a) {}
+    Object getContext() {
+        return this;
+    }
+    Object obtainMessage(Object... args) {
+        return this;
+    }
+    void sendMessageDelayed(Object o, int n) {
+        require(n == 99);
+        timeouts++;
+    }
+    List<Alarm> next = new ArrayList<>();
+    List<String> seen = new ArrayList<>();
+    void rescheduleKernelAlarmsLocked() {
+        require(Thread.holdsLock(mLock));
+        rearm++;
+    }
+    void updateNextAlarmClockLocked() {
+        require(Thread.holdsLock(mLock));
+        clocks++;
+    }
+    void triggerAlarmsLocked(List<Alarm> due, long t) {
+        require(t == 42 && Thread.holdsLock(mLock));
+        due.addAll(next);
+        next.clear();
+    }
+    void decrementAlarmCount(int uid, int n) {
+        require(n == 1);
+        debits++;
+    }
+    void removeImpl(PendingIntent op, Object o) {
+        require(op.name.equals("cancel"));
+        removed++;
+    }
+    class PendingIntent {
+        final String name;
+        PendingIntent(String n) {
+            name = n;
+        }
+        static class CanceledException extends Exception {}
+        boolean isActivity() {
+            return name.equals("activity");
+        }
+        void send(Object ctx, int code, Object intent, Object cb, Object h, Object perm, Bundle b)
+                throws CanceledException {
+            if (name.equals("cancel"))
+                throw new CanceledException();
+            require(b == (isActivity() ? mActivityOptsRestrictBal : mBroadcastOptsRestrictBal));
+            seen.add(name);
+        }
+    }
+    class Listener {
+        String name;
+        Listener(String n) {
+            name = n;
+        }
+        Listener asBinder() {
+            return this;
+        }
+        void unlinkToDeath(Object a, int b) {}
+        void doAlarm(Object cb) throws Exception {
+            require(cb == mDeliveryTracker);
+            if (name.equals("dead"))
+                throw new Exception();
+            seen.add(name);
+        }
+    }
+    class Alarm {
+        boolean wakeup;
+        String statsTag = "", packageName = "";
+        Object workSource;
+        int count = 1, uid = 1000, repeatInterval;
+        PendingIntent operation;
+        Listener listener;
+        Bundle mIdleOptions;
+        Alarm(String n) {
+            if (n.equals("listener") || n.equals("dead"))
+                listener = new Listener(n);
+            else
+                operation = new PendingIntent(n);
+            if (n.equals("cancel"))
+                repeatInterval = 9;
+        }
+    }
+    // BUNDLE
+    // DISPATCH
+    void deliverLocked(Alarm alarm, long nowELAPSED) {
+        require(Thread.holdsLock(mLock) && nowELAPSED == 42);
+        // TRACKER
+    }
+    void old() {
+        switch (ALARM_EVENT) {
+            // ORIGINAL
+        }
+    }
+    void fixed() {
+        switch (ALARM_EVENT) {
+            // CANDIDATE
+        }
+    }
+    void add(String... values) {
+        for (String name : values) next.add(new Alarm(name));
+    }
+    void regular() {
+        synchronized (mLock) {
+            deliverAlarmsLocked(new ArrayList<>(next), 42);
+            next.clear();
+        }
+    }
+    public static void main(String[] args) {
+        AlarmComparison dumps = new AlarmComparison();
+        try {
+            dumps.dump(false);
+            throw new AssertionError();
+        } catch (IllegalStateException expected) {
+            require(dumps.reads.equals(List.of(ELAPSED_REALTIME)));
+        }
+        dumps.reads.clear();
+        require(dumps.dump(true).trim().equals("Kernel alarms unavailable (Handler fallback)"));
+        require(dumps.reads.isEmpty());
+        dumps.driver = true;
+        String stockText = dumps.dump(false);
+        dumps.reads.clear();
+        require(dumps.dump(true).equals(stockText));
+        require(dumps.reads.equals(List.of(ELAPSED_REALTIME, ELAPSED_REALTIME_WAKEUP)));
+        System.out.println("Kernel alarm dump guarded. Both original reads retained with driver.");
+        AlarmComparison stock = new AlarmComparison();
+        stock.add("listener");
+        try {
+            stock.old();
+            throw new AssertionError();
+        } catch (NullPointerException expected) {
+            require(expected.getStackTrace()[0].getMethodName().equals("getAlarmOperationBundle"));
+        }
+        for (boolean reverse : new boolean[] {false, true}) {
+            AlarmComparison ref = new AlarmComparison(), test = new AlarmComparison();
+            String[] first = {"listener", "cancel", "activity", "dead", "broadcast", "service"};
+            if (reverse)
+                Collections.reverse(Arrays.asList(first));
+            ref.add(first);
+            test.add(first);
+            ref.regular();
+            test.fixed();
+            List<String> expected =
+                    new ArrayList<>(List.of("listener", "activity", "broadcast", "service"));
+            if (reverse)
+                Collections.reverse(expected);
+            require(test.seen.equals(ref.seen) && test.seen.equals(expected));
+            require(test.removed == 1 && test.debits == 6 && test.timeouts == 1
+                    && test.released == 2);
+            require(test.mSendFinishCount == 1 && test.mListenerFinishCount == 1);
+            test.add("listener", "broadcast");
+            test.fixed();
+            test.fixed();
+            require(test.seen.subList(4, 6).equals(List.of("listener", "broadcast")));
+            require(test.rearm == 3 && test.clocks == 3 && test.debits == 8
+                    && test.seen.size() == 6);
+            require(test.timeouts == 2 && test.mSendCount == 5 && test.mListenerCount == 3);
+        }
+        System.out.println("original NPE, order, cancel, dead listener, activity, broadcast, "
+                           + "service, next and empty: PASS");
+    }
+}

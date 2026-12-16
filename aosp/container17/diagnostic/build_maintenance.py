@@ -49,7 +49,7 @@ def compile_one(action, target, dest, changes, extra=()):
     subprocess.run([*args, *extra], check=True)
 
 
-def build(work, config, debug):
+def build(work, config, debug, *, nas_first_user=False):
     source = SRC / "src"
     if hashlib.sha256((source / "maintenance.rs").read_bytes()).hexdigest() != (
             "7ff51384dac68080521bcfa37e82ab3a68ea17da4897784131a274001de34e18"):
@@ -62,6 +62,9 @@ def build(work, config, debug):
                    cwd=work, check=True)
     module = work / "src/maintenance"
     shutil.copy2(HERE / "offline.rs", module)
+    if nas_first_user:
+        from .nas_first_user import stage
+        stage(Path.cwd(), work)
     manifest = debug / "keymint/manifest.xml"
     keymint.check_manifest(ET.parse(manifest).getroot())
     if (debug / "keymint" / keymint.TARGET).read_bytes() != keymint.BINARY.read_bytes():
@@ -88,7 +91,8 @@ if __name__ == "__main__":
     parser.add_argument("parent", type=Path)
     parser.add_argument("config", type=Path)
     parser.add_argument("debug", type=Path)
+    parser.add_argument("--nas-first-user", action="store_true")
     inputs = parser.parse_args()
     stage = Path(tempfile.mkdtemp(prefix="maintenance-", dir=inputs.parent.resolve()))
     print(stage, flush=True)
-    build(stage, inputs.config.resolve(), inputs.debug.resolve())
+    build(stage, inputs.config.resolve(), inputs.debug.resolve(), nas_first_user=inputs.nas_first_user)

@@ -8,7 +8,10 @@ import shutil
 import subprocess
 import tempfile
 
-import rebuild
+if __package__:
+    from . import rebuild
+else:
+    import rebuild
 
 
 HERE = Path(__file__).resolve().parent
@@ -19,7 +22,32 @@ TARGET = MODULE / "unstripped/libbinder.so"
 SOURCE_SHA256 = "205c2b770a57878b7fa5902ada671a008a85859d273ac434b65548e52e9ddc3b"
 
 
-def build(parent, client=False):
+def stage_refusal(root, directory):
+    aidl = root / "system/security/keystore2/aidl/android/security/authorization"
+    for name, digest in (
+            ("IKeystoreAuthorization", "8378a71d611eaf5b48988e7c3cc4b49e3539391d546aebf856b348dcfecedac9"),
+            ("ResponseCode", "ba62d79e07df92120dce6669543a8fbbd0f3aed0701566cbd3842a675e18625b")):
+        if hashlib.sha256((aidl / (name + ".aidl")).read_bytes()).hexdigest() != digest:
+            raise ValueError("Unexpected r2 authorization interface")
+    shutil.copyfile(HERE / "nas/device_notice.h", directory / "device_notice.h")
+
+
+def check_first_user_aidl(root):
+    aidl = root / "system/hardware/interfaces/keystore2/aidl/android/system/keystore2"
+    for name, digest in (
+            ("IKeystoreService", "501bbb72725a1dd734af2a24c9ace25b331f1b5977eaba9e52874ce602d9d5cd"),
+            ("IKeystoreSecurityLevel", "69b3a490cd196bccfc0d3f340ccd8ebbfce4dd012af8d6ba56d2c7a368a243ce"),
+            ("IKeystoreOperation", "49bf7f57d02926c6a9e89bc0a08dd04c64bfe79103f36bf2acb0ef16ad80decd")):
+        path = aidl / (name + ".aidl")
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError("Unexpected r2 first-user interface")
+
+
+def build(parent, client=False, *, nas_device_refusal=False, nas_first_user=False):
+    if nas_first_user and not nas_device_refusal:
+        raise ValueError("First user requires the scoped refusal library")
+    if nas_device_refusal and client:
+        raise ValueError("Device refusal is restricted to the private keystore2 library")
     directory = Path(tempfile.mkdtemp(prefix="level-" if client else "metadata-", dir=parent.resolve()))
     if any(c.isspace() for c in str(directory)):
         raise ValueError("Use an output path without spaces")
@@ -60,6 +88,12 @@ def build(parent, client=False):
     if not client:
         keymint = rebuild.SOONG / "hardware/interfaces/security/keymint/aidl"
         compile_cmd.extend(["-I", str(keymint / "android.hardware.security.keymint-V1-cpp-source/gen/include")])
+        if nas_device_refusal:
+            stage_refusal(Path.cwd(), directory)
+            compile_cmd.append("-DCM17_NAS_DEVICE_REFUSAL")
+        if nas_first_user:
+            check_first_user_aidl(Path.cwd())
+            compile_cmd.append("-DCM17_NAS_FIRST_USER")
     subprocess.run(compile_cmd, check=True)
     rsp = directory / "link.rsp"
     rebuild.relocate_response(link_cmd, rsp, {input_obj: obj})
@@ -82,6 +116,10 @@ def build(parent, client=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--level-client", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--level-client", action="store_true")
+    mode.add_argument("--nas-device-refusal", action="store_true")
+    parser.add_argument("--nas-first-user", action="store_true")
     options = parser.parse_args()
-    build(options.directory, options.level_client)
+    build(options.directory, options.level_client, nas_device_refusal=options.nas_device_refusal,
+          nas_first_user=options.nas_first_user)

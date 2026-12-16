@@ -42,8 +42,11 @@ def listener_inputs(words, main, reporter, offline_dns=False):
 
 
 def build(parent, keystore=False, apex_config=None, render=False, composer=False, buffer=False, health=False,
-          power_hal=False, artd=False, netd_listener=False, offline_dns=None):
+          power_hal=False, artd=False, netd_listener=False, offline_dns=None, nas_apex_sessions=False):
     here = Path(__file__).resolve().parent
+    if nas_apex_sessions and (not apex_config or any((keystore, render, composer, buffer, health, power_hal,
+                                                     artd, netd_listener, offline_dns))):
+        raise ValueError("NAS session checks require the standalone APEX reader")
     if offline_dns is not None:
         if any((keystore, apex_config, render, composer, buffer, health, power_hal, artd, netd_listener)):
             raise ValueError("Offline DNS is a separate probe")
@@ -119,6 +122,8 @@ def build(parent, keystore=False, apex_config=None, render=False, composer=False
         include = rebuild.SOONG / "system/apex/apexd/apex_aidl_interface-cpp-source/gen/include"
         compile_cmd[-1] = str(here / "apex_reader.cpp")
         compile_cmd.extend(["-I", str(include), "-iquote", str(work)])
+        if nas_apex_sessions:
+            compile_cmd.append("-DCM17_NAS_APEX_SESSIONS=1")
     compile_cmd.extend(["-iquote", str(src.parent)])
     compile_cmd[compile_cmd.index("-o") + 1] = str(work / "main.o")
     compile_cmd[compile_cmd.index("-MF") + 1] = str(work / "main.d")
@@ -183,6 +188,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--keystore", action="store_true")
     mode.add_argument("--apex-config", type=Path)
+    parser.add_argument("--nas-apex-sessions", action="store_true",
+                        help="Allow the offline framework to inspect empty sessions and notify the reader")
     mode.add_argument("--render", action="store_true")
     mode.add_argument("--composer", action="store_true")
     mode.add_argument("--buffer", action="store_true")
@@ -194,4 +201,4 @@ if __name__ == "__main__":
                       help="Build only the offline listener plus the stock r2 resolver")
     args = parser.parse_args()
     build(args.parent, args.keystore, args.apex_config, args.render, args.composer, args.buffer, args.health,
-          args.power_hal, args.artd, args.netd_listener, args.offline_dns)
+          args.power_hal, args.artd, args.netd_listener, args.offline_dns, args.nas_apex_sessions)

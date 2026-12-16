@@ -12,6 +12,10 @@
 #include <cstdio>
 #include <string_view>
 
+#ifdef CM17_NAS_APEX_SESSIONS
+#include "nas/apex_sessions.h"
+#endif
+
 namespace android {
 using apex::ApexInfo;
 using apex::BnApexService;
@@ -30,7 +34,7 @@ static Packages inventory() {
         item.versionCode = code;
         item.isFactory = item.isActive = true;
         item.partition = part;
-        // As in r2 GetApexInfo for an unchanged factory set. No staged queries.
+        // As in r2 GetApexInfo for an unchanged factory set.
     };
 #include "verified_apex.inc"
     return list;
@@ -45,15 +49,40 @@ class Reader final : public apex::IApexServiceDelegator {
             return BnApexService::onTransact(code, data, reply, flags);
         auto* ipc = IPCThreadState::self();
         if (ipc->getCallingUid() != 1000 || ipc->getCallingPid() <= 1 ||
-            (flags & IBinder::FLAG_ONEWAY) || !reply ||
-            (code != TRANSACTION_getActivePackages && code != TRANSACTION_getAllPackages))
+            (flags & IBinder::FLAG_ONEWAY) || !reply)
             return PERMISSION_DENIED;
+        bool allowed = code == TRANSACTION_getActivePackages || code == TRANSACTION_getAllPackages;
+#ifdef CM17_NAS_APEX_SESSIONS
+        if (code == TRANSACTION_getSessions || code == TRANSACTION_markBootCompleted) {
+            const auto caller = ipc->getCallingPid();
+            auto sm = interface_cast<os::IServiceManager>(ProcessState::self()->getContextObject(nullptr));
+            std::vector<os::ServiceDebugInfo> owners;
+            allowed = sm && sm->getServiceDebugInfo(&owners).isOk() &&
+                      cm17::FrameworkOwner(owners, caller) && cm17::EmptySessions("/metadata");
+        }
+#endif
+        if (!allowed) return PERMISSION_DENIED;
         // Keep the generated interface token, argument and parcelable checks.
         return BnApexService::onTransact(code, data, reply, flags);
     }
 
     binder::Status getActivePackages(Packages* out) override { return read("active", out); }
     binder::Status getAllPackages(Packages* out) override { return read("all", out); }
+#ifdef CM17_NAS_APEX_SESSIONS
+    binder::Status getSessions(std::vector<apex::ApexSessionInfo>* out) override {
+        out->clear();
+        __android_log_print(ANDROID_LOG_INFO, "CM17Apex", "sessions pid=%d count=0",
+                            IPCThreadState::self()->getCallingPid());
+        return binder::Status::ok();
+    }
+
+    binder::Status markBootCompleted() override {
+        // Observe StagingManager's notification. The framework owns the boot property.
+        __android_log_print(ANDROID_LOG_INFO, "CM17Apex", "boot notification pid=%d",
+                            IPCThreadState::self()->getCallingPid());
+        return binder::Status::ok();
+    }
+#endif
 
   private:
     const Packages list;

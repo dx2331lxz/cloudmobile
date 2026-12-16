@@ -79,7 +79,99 @@ def verify_resolver(apex):
     verify(apex / "lib64/libnetd_resolv.so", LIB_SHA256)
 
 
-def stage_manager(work, manager, access, *, nas_offline=False):
+def app_access(source):
+    marker = "        const bool allowed = cm17::CanFind(ctx.uid, name);"
+    header = '#include "service_policy.h"'
+    if (source.count(marker) != 1 or source.count(header) != 1 or "CurrentBootPackage" in source):
+        raise ValueError("Unexpected staged access policy")
+    audit = "static int cm17_audit = -1;"
+    if source.count(audit) != 1:
+        raise ValueError("Missing app audit descriptor")
+    return source.replace(header, header + '\n#include "app_queries.h"').replace(audit, audit + r'''
+
+enum class BootQuery { Find, Declared, Apex };
+
+static bool AuditBootQuery(uid_t uid, pid_t pid, const std::string& name,
+                           BootQuery query, bool published) {
+    const auto pkg = cm17::CurrentBootPackage(uid);
+    const bool find = query == BootQuery::Find;
+    const bool apex = query == BootQuery::Apex;
+    const bool allowed = pid > 1 && (find ? published && cm17::AppQuery(pkg, name)
+                                          : cm17::GraphicsMetadata(pkg, name, apex));
+    const bool printable = name.size() <= 160 && name.find_first_not_of(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-") ==
+            std::string::npos;
+    if (cm17_audit < 0 || dprintf(cm17_audit,
+            "%s %s uid=%u pid=%d pkg=%s allowed=%d\n",
+            find ? "app find" : (apex ? "app apex" : "app declared"),
+            printable ? name.c_str() : "invalid", uid, pid,
+            pkg.empty() ? "unknown" : pkg.c_str(), allowed) < 0) return false;
+    return allowed;
+}
+
+bool FindBootService(uid_t uid, pid_t pid, const std::string& name, bool published) {
+    return AuditBootQuery(uid, pid, name, BootQuery::Find, published);
+}
+
+bool QueryBootGraphics(uid_t uid, pid_t pid, const std::string& name, bool apex) {
+    return AuditBootQuery(uid, pid, name, apex ? BootQuery::Apex : BootQuery::Declared, false);
+}''')
+
+
+def app_lookup(source):
+    # canFindService also checks notification subscriptions and declared instance lists.
+    # Grant access only inside tryGetBinder, after resolving a published handle.
+    old = ("    if (!mAccess->canFind(ctx, name)) {\n"
+           "        return os::ServiceWithMetadata();\n    }\n\n"
+           "    if (!out && startIfNotFound) {")
+    if source.count(old) != 1 or "FindBootService" in source:
+        raise ValueError("Unexpected direct Binder lookup")
+    return source.replace(old, """    if (UsingContainerUidPolicy() && ctx.uid >= 10000 && ctx.uid <= 19999) {
+        if (!android::FindBootService(ctx.uid, ctx.debugPid, name, out != nullptr)) {
+            return os::ServiceWithMetadata();
+        }
+    } else if (!mAccess->canFind(ctx, name)) {
+        return os::ServiceWithMetadata();
+    }
+
+    if (!out && startIfNotFound) {""")
+
+
+def app_graphics_metadata(source):
+    """Scope app metadata to two r2 VINTF methods. Leave canFindService itself intact."""
+    if "QueryBootGraphics" in source:
+        raise ValueError("Duplicate boot app graphics gate")
+    for method, output, result, apex in (
+        ("isDeclared", "accessorName", "isVintfDeclared(ctx, name)", "false"),
+        ("updatableViaApex", "_accessorName", "getVintfUpdatableApex(name)", "true"),
+    ):
+        marker = f"Status ServiceManager::{method}("
+        if source.count(marker) != 1:
+            raise ValueError(f"Unexpected r2 {method} definition")
+        start = source.index(marker)
+        end = source.index("\n}", start)
+        section = source[start:end]
+        gate = (f"    if (auto status = canFindService(ctx, name, &{output}); !status.isOk()) {{\n"
+                "        return status;\n    }")
+        assignment = f"    *outReturn = {result};"
+        if (section.count(gate) != 1 or section.count(assignment) != 1 or
+                section.index(gate) > section.index(assignment)):
+            raise ValueError(f"Unexpected r2 {method} access check or result")
+        scoped = """    if (UsingContainerUidPolicy() && ctx.uid >= 10000 && ctx.uid <= 19999) {
+        if (!android::QueryBootGraphics(ctx.uid, ctx.debugPid, name, %s) ||
+            getVintfAccessorName(name).has_value()) {
+            return Status::fromExceptionCode(Status::EX_SECURITY, "Graphics metadata denied.");
+        }
+    } else """ % apex + gate.lstrip()
+        source = source[:start] + section.replace(gate, scoped) + source[end:]
+    return source
+
+
+def stage_manager(work, manager, access, *, nas_offline=False, gatekeeper=False, boot_apps=False):
+    if boot_apps and not (gatekeeper and nas_offline):
+        raise ValueError("Boot app queries require the NAS Gatekeeper fixture")
+    if gatekeeper and not nas_offline:
+        raise ValueError("Gatekeeper requires the offline NAS fixture")
     verify(POLICY / "netd.te", "feb66561db13032d5e062e29ce93267071be04349efbc98e8e00e382af822ec8")
     verify(POLICY / "service_contexts",
            "bfcc83bb392fb32466eabf918bae006e53d5384b9068b7d2ded0c7c6e32ec31f")
@@ -89,7 +181,11 @@ def stage_manager(work, manager, access, *, nas_offline=False):
     source = staged.read_text()
     if source.count(old) != 1:
         raise ValueError("Missing diagnostic lookup gate")
-    staged.write_text(source.replace(old, "cm17::CanFind(ctx.uid, name);"))
+    source = source.replace(old, "cm17::CanFind(ctx.uid, name);")
+    if boot_apps:
+        source = app_access(source)
+        shutil.copyfile(Path(__file__).with_name("nas") / "app_queries.h", staged.with_name("app_queries.h"))
+    staged.write_text(source)
 
     # Apply only in addService, never in the SELinux path or a query for permission.
     source = manager.read_text()
@@ -108,8 +204,18 @@ def stage_manager(work, manager, access, *, nas_offline=False):
         return Status::fromExceptionCode(Status::EX_SECURITY, "Wrong offline audio owner.");
     }
 """
+    if gatekeeper:
+        gate += """    if (UsingContainerUidPolicy() &&
+        !cm17::GatekeeperOwnerAllowed(mNameToService, name, ctx.uid, ctx.debugPid, allowIsolated)) {
+        return Status::fromExceptionCode(Status::EX_SECURITY, "Wrong offline Gatekeeper owner.");
+    }
+"""
     source = source[:end] + gate + source[end:]
-    (work / manager).write_text(source.replace(anchor, anchor + '\n#include "service_policy.h"'))
+    headers = '\n#include "service_policy.h"'
+    if boot_apps:
+        source = app_graphics_metadata(app_lookup(source))
+        headers += '\n#include "app_queries.h"'
+    (work / manager).write_text(source.replace(anchor, anchor + headers))
 
 
 def stage_rc(work):

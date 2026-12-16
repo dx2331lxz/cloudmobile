@@ -56,7 +56,7 @@
   scope: NAS 已验证 minigbm 的实验性 memfd 后端可显示开机动画，独立实现 Gralloc 5 的价值和跨机兼容性仍待评估
   source: docs/roadmap.md
 - id: AOSP-OBS-002
-  topic: Android 17 NAS 断网 Docker 开机动画、软件音频和 Gatekeeper 阻塞
+  topic: Android 17 NAS 断网 Docker 开机动画、软件音频、Gatekeeper 和系统应用启动
   status: OBSERVED
-  scope: 2026-12-16 r2 分阶段联合测试 J17c 至 J19a，原 SystemServer 退出，未完成冷启动
+  scope: 2026-12-16 r2 分阶段联合测试 J17c 至 J46a，Gatekeeper、两类闹钟、阶段 1000 和空白用户 0 首次解锁通过。J46a 原 SystemUI 与 Launcher3 各启动一次，上滑后两次取得桌面焦点。仍有其他进程启动失败。未验证完整冷启动和控制台交互
   source: aosp/container17/diagnostic/nas/README.md

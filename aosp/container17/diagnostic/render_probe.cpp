@@ -194,11 +194,23 @@ int main(int argc, char** argv) {
     if (argc != 2 || getuid() != 1000 || getgid() != 1000 || access("/.dockerenv", F_OK) ||
         !access("/dev/kvm", F_OK) || !expectedDrm() || !access("/dev/fb0", F_OK) ||
         !access("/dev/graphics", F_OK) || GetProperty("ro.product.name", "") != "cloudmobile_x86_64" ||
-        GetProperty("ro.build.type", "") != "userdebug" || !GetProperty("sys.boot_completed", "").empty() ||
+        GetProperty("ro.build.type", "") != "userdebug" ||
         GetProperty("ro.hardware.egl", "") != "angle" ||
         GetProperty("ro.hardware.vulkan", "") != "pastel") return 2;
     alarm(25);
     const std::string_view mode(argv[1]);
+    const auto boot = GetProperty("sys.boot_completed", "");
+    if (mode == "composer-after-boot") {
+        // Read-only ping and descriptors for the blank NAS fixture. Never draw after boot.
+        if (boot != "1" || GetProperty("dev.bootcomplete", "") != "1" ||
+            GetProperty("ro.cm17.offline_system_server", "") != "1" ||
+            GetProperty("ro.cm17.blank_ce", "") != "1" ||
+            GetProperty("init.svc.bootanim", "") != "stopped" ||
+            GetProperty("service.bootanim.exit", "") != "1" ||
+            getenv("CM17_VKMS_NODE") != nullptr) return 2;
+        return checkComposer();
+    }
+    if (!boot.empty()) return 2;
     if (mode == "composer") return checkComposer();
     if (mode != "draw") return 2;
     fprintf(stderr, "probe pid=%d\n", getpid());

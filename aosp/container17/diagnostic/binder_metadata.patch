@@ -9,12 +9,16 @@
 +    bool mDiagnosticRestricted = false;
      bool mInheritRt = false;
      bool mRecordingOn = false;
-@@ -493,4 +495,8 @@
+@@ -493,4 +495,12 @@
      uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags)
  {
 +    const Extras* extra = mExtras.load(std::memory_order_acquire);
 +    if (extra && extra->mDiagnosticRestricted && !cm17::check(getInterfaceDescriptor(), code, data, reply, flags)) {
++#ifdef CM17_NAS_DEVICE_REFUSAL
++        return cm17::refuseNotice(getInterfaceDescriptor(), code, data, reply, flags);
++#else
 +        return PERMISSION_DENIED;
++#endif
 +    }
      bool tracingEnabled = get_trace_enabled_tags() & ATRACE_TAG_AIDL;
      if (tracingEnabled) {

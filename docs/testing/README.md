@@ -18,7 +18,7 @@
 | [Zygote 进程证据](../../aosp/test_zygote_scope.py) | 4 | 0 | PID、优先级、cgroup 和运行库映射，含错误身份、错误摘要、超时及进程退出 |
 | [平台服务名](../../aosp/test_platform_services.py) | 1 | 0 | 带缩进的名称、排除项、重复项、非法映射及未知清单 |
 | [电源和安装配置](../../aosp/test_power_install.py) | 4 | 0 | 服务声明、目录与模式、输入摘要及 APEX 错误包清单 |
-| [离屏绘图](../../aosp/test_render.py) | 2 | 0 | 两帧像素、顺序、通道和长度，以及真实 ANGLE 和 SwiftShader 报告的判定 |
+| [离屏绘图](../../aosp/test_render.py) | 3 | 0 | 两帧像素、顺序、通道和长度，真实 ANGLE 和 SwiftShader 报告及开机前后合成器探针分派 |
 | [合成器与共享缓冲区](../../aosp/test_composer.py) | 4 | 0 | vendor 变体和输入摘要、进程和缓冲区身份、读写次序、解锁及负对照缺失 |
 | [联合系统服务](../../aosp/test_joint_display.py) | 9 | 0 | 联合模式、单属性差分、Health RC、用户目录、输入能力、原进程主线程上的窗口、ProtoLog 与平台开关验收 |
 | [平台开关初始化](../../aosp/test_aconfig.py) | 2 | 0 | 仅选原版单次服务、只读四分区输入和临时开关存储的正反例 |
@@ -38,8 +38,14 @@
 | [网络统计版本与进度](../../aosp/test_netbpf_version.py) | 3 | 0 | 原版版本首行、内存表共享、统计服务注册及后续阶段 |
 | [离线 CLAT](../../aosp/test_clat.py) | 2 | 0 | 原始诊断、不可用接口注册与库映射观察 |
 | [离线内存表](../../aosp/test_offline_maps.py) | 7 | 0 | 工厂调用、输入摘要、非目标路径及链接拒绝 |
-| [NAS 离线组件](../../aosp/test_nas_offline.py) | 7 | 0 | 联合模式隔离、Binder 查询和注册归属、局域网监听条件、音量曲线、源码拒绝及音频声明 |
-| **合计** | **146** | **3** | 144 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
+| [NAS 离线组件](../../aosp/test_nas_offline.py) | 27 | 0 | 联合模式、Binder 查询与真实服务归属、断网、软件音频、APEX、用户初始化、堆配置、PSI 与小部件声明 |
+| [NAS 备用闹钟](../../aosp/test_nas_alarm.py) | 4 | 0 | Handler 分发与驱动状态读取边界、接收端与进程身份 |
+| [NAS 内存统计](../../aosp/test_nas_vmap.py) | 3 | 0 | VMAP_STACK 与 GPU 读取分支、原始输入和错误路径 |
+| [NAS 用户目录](../../aosp/test_nas_vold.py) | 3 | 0 | 用户 0 路径、APEX 清单与运行环境反例 |
+| [NAS 桌面数据](../../aosp/test_nas_installd.py) | 3 | 0 | 标签预读、ENOENT 与 ENODATA、包名、身份和目录属主 |
+| **合计** | **180** | **3** | 178 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
+
+另有 [5 项 Rust 用户初始化状态测试](../../aosp/container17/diagnostic/nas/README.md#用户-0-首次初始化)和 1 项指定 `CM17_INSTALLD_R2_ROOT` 后运行的 installd 源码差分，2026-12-16 独立通过，未计入表中合计。
 
 ### 公开模式
 
@@ -59,7 +65,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个输入都存在，表中全部 149 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个输入都存在，表中全部 183 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 
@@ -100,7 +106,9 @@ build/venv/bin/python tools/check.py --private --lint
 | [J16 迁移验证](../../aosp/container17/README.md#j16-迁移验证) | 改动早期诊断、宿主条件或容器资源上限 | 2026-12-15 首轮 init 随机化校验失败。临时满足 32/16 后越过该点。512 限额组原进程打开 16 张表并复用 cookie 表，netstats 注册后进入网络策略，因缺少 dnsresolver 退出。未确认服务最终归属、持续存活、ART 或画面，PID 限额仍有触发 |
 | [J16 离线 DNS 原型](../../aosp/container17/README.md#j16-离线-dns-原型) | 改动解析器、离线回调、代理套接字或服务注册策略 | 2026-12-16 [首次独立容器](../../aosp/container17/README.md#离线-dns-首次独立容器验证)注册 netd 后收到 SIGABRT，未发布 dnsresolver。[代理构造回归](../../aosp/container17/README.md#dns-代理构造回归)在两台主机核验 r2 原生初始化、32 组回调、监听和发布故障及 9 组开表错误的负 errno 与中止。实际失败点、客户端身份、持续存活和联合启动仍未验证 |
 | [离线 DNS 专用库](../../aosp/container17/README.md#离线-dns-专用库对照) | 改动专用库构建、错误范围、进程判别或代理命令回复 | 2026-12-16 原版模块与封存库摘要一致，诊断库独立重链。macOS 与 Linux 对照九组已知错误、五个命令体、拒绝回复与写失败、24 组异常、18 组错误身份和六组变化的错误码。实际加载、代理收发和 Binder 发布未验收 |
-| [NAS 离线联合测试](../../aosp/container17/diagnostic/nas/README.md) | 变更软件显示、DNS 助手、监听条件、Binder 规则、媒体路由或功能声明 | 2026-12-16 J17c 实测三帧动态标志、网络服务归属、ART 严格检查通过。J19a 完成音频、配套及虚拟设备初始化，缺少 Gatekeeper 后原 SystemServer 退出。未通过完整开机、桌面或交互，未测真实网络及音频 |
+| [NAS 离线联合测试](../../aosp/container17/diagnostic/nas/README.md) | 变更软件显示、DNS 助手、监听条件、媒体路由、功能声明或私有 cgroup | 2026-12-16 J17c 的三帧动态标志、网络服务归属与 ART 严格检查通过。J19a 完成软件音频初始化，PSI2 验证 lmkd 监控私有 system 子组。未测真实联网、音频播放和内存压力 |
+| [NAS 用户与应用启动](../../aosp/container17/diagnostic/nas/README.md#j46a-亮屏与桌面) | 变更 Gatekeeper、用户目录、应用隔离、Binder 查询或闹钟分发 | 2026-12-16 J46a 分阶段退出 0。双路实收，阶段 1000、APEX 通知、用户 0 解锁和两次闹钟状态读取正常。原系统进程、双 Zygote、SystemUI 和 Launcher3 同轮身份一致，匹配两张桌面截图。未测文件级加密、持久化、完整冷启动与控制台交互 |
+| [备用闹钟对照](../../aosp/container17/diagnostic/compare_nas_alarm.py) | 变更备用 Handler、内核状态查询与探针 | JDK 17 从锁定的 r2 源文件抽取两版方法。原版纯监听器触发空指针。修改后投递顺序、取消、失效监听器、服务、广播、空批和再次调度通过。无驱动时不读内核，有驱动的替身调用顺序与输出一致。未测休眠与真实唤醒 |
 | 模拟器与 JNI | SDK、运行时或探针变化 | 核对版本和 ABI，记录进程映射及 JNI 结果 |
 | 设备与应用 | 部署、控制台或应用兼容性变化 | 分别记录冷启动、原 PID、交互、前台状态、退出原因和对照结果 |
 | 性能和稳定性 | 宣称性能改善或候选发布 | 固定负载、设备、样本数和版本，报告耗时分布、资源峰值及异常 |

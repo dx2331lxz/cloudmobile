@@ -10,6 +10,9 @@ constexpr uid_t kRoot = 0;
 constexpr uid_t kSystem = 1000;
 constexpr uid_t kKeystore = 1017;
 constexpr uid_t kDebugKeyMint = 2900;
+#if defined(CM17_GATEKEEPER) && !defined(CM17_NAS_OFFLINE)
+#error "Software Gatekeeper requires the offline NAS fixture"
+#endif
 #ifdef CM17_NAS_OFFLINE
 #if !defined(CM17_NETD_LISTENER) || !defined(CM17_OFFLINE_DNS) || !defined(CM17_ARTD) || \
     !defined(CM17_PLATFORM_SERVICES) || !defined(CM17_JOINT_DISPLAY) || !defined(CM17_MINIGBM) || \
@@ -150,7 +153,39 @@ bool AudioOwnerAllowed(const Services& services, const Name& name, uid_t uid, pi
 }
 #endif
 
+#ifdef CM17_GATEKEEPER
+constexpr std::string_view kGatekeeperSecret = "android.hardware.security.sharedsecret.ISharedSecret/gatekeeper";
+constexpr std::string_view kGatekeeperHal = "android.hardware.gatekeeper.IGatekeeper/default";
+constexpr std::string_view kGatekeeperService = "android.service.gatekeeper.IGateKeeperService";
+
+constexpr bool IsGatekeeper(std::string_view name) {
+    return name == kGatekeeperSecret || name == kGatekeeperHal || name == kGatekeeperService;
+}
+
+// r2 service.cpp publishes the shared secret first. gatekeeperd is a separate process.
+template <class Services, class Name>
+bool GatekeeperOwnerAllowed(const Services& services, const Name& name, uid_t uid, pid_t pid,
+                            bool isolated) {
+    if (!IsGatekeeper(name)) return true;
+    if (uid != kSystem || pid <= 1 || isolated || services.count(name) ||
+        services.count(kGatekeeperService.data())) return false;
+    auto secret = services.find(kGatekeeperSecret.data());
+    auto hal = services.find(kGatekeeperHal.data());
+    if (name == kGatekeeperSecret) return hal == services.end();
+    if (secret == services.end() || secret->second.ctx.uid != kSystem ||
+        secret->second.ctx.debugPid <= 1) return false;
+    auto owner = secret->second.ctx.debugPid;
+    if (name == kGatekeeperHal) return pid == owner;
+    return pid != owner && hal != services.end() && hal->second.ctx.uid == kSystem &&
+           hal->second.ctx.debugPid == owner;
+}
+#endif
+
 constexpr bool AuditCaller(std::string_view name) {
+#ifdef CM17_GATEKEEPER
+    if (IsGatekeeper(name) || name == "android.hardware.security.sharedsecret.ISharedSecret/default" ||
+        name == "biometric" || name == "auth" || name == "lock_settings") return true;
+#endif
 #ifdef CM17_NAS_OFFLINE
     if (IsOfflineAudio(name) || name == "idmap" || name == "mapper/minigbm") return true;
 #endif
@@ -197,6 +232,9 @@ constexpr bool CanFind(uid_t uid) {
 
 #ifdef CM17_OFFLINE_DNS
 constexpr bool CanFind(uid_t uid, std::string_view name) {
+#ifdef CM17_GATEKEEPER
+    if (IsGatekeeper(name)) return uid == kSystem || (uid == kKeystore && name == kGatekeeperSecret);
+#endif
 #ifdef CM17_NAS_OFFLINE
     if (uid == kAudio) return AudioLookup(name);
     if (uid == 1003) return name == "SurfaceFlinger" || name == "SurfaceFlingerAIDL" ||
@@ -207,6 +245,9 @@ constexpr bool CanFind(uid_t uid, std::string_view name) {
 #endif
 
 constexpr bool CanAdd(uid_t uid, std::string_view name, bool self) {
+#ifdef CM17_GATEKEEPER
+    if (IsGatekeeper(name)) return uid == kSystem && !self;
+#endif
 #ifdef CM17_NAS_OFFLINE
     if (IsOfflineAudio(name) || uid == kAudio) return uid == kAudio && IsOfflineAudio(name) && !self;
     if (name == "idmap") return uid == kSystem && !self;

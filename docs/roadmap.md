@@ -6,7 +6,7 @@ Android 17 容器化进度、验收条件和实验记录见[项目总览](contai
 
 ### Android 17 容器图形
 
-- [ ] **近期优先完成开机和显示验证。** 早期 minigbm + VKMS 验证了跨进程读写。[NAS 联合测试](../aosp/container17/diagnostic/nas/README.md)用 minigbm 的实验性 memfd 后端显示了动态开机标志。下一步处理 Gatekeeper 与 lmkd，完整冷启动时分别核验 `sys.boot_completed=1`、桌面截图和交互。
+- [ ] **近期优先完成开机和显示验证。** 早期 minigbm + VKMS 已验证跨进程读写。[NAS 联合测试](../aosp/container17/diagnostic/nas/README.md)用 minigbm 实验性 memfd 后端显示动态开机标志。J46a 断网分阶段启动已进入真实桌面，原 SystemUI、Launcher3 和两类闹钟通过验证。按[当前阻塞](container17/blockers.md)复核其他进程失败、统一启动配置和已知图层，再在获准的完整冷启动中核验同一批进程、开机属性、前台画面及交互。
 - [ ] **开机后评估自研纯内存 Gralloc 5。** 参考 ReDroid 16 的共享内存思路，评估用 `memfd` 实现分配器和 Mapper 5，减少飞牛 NAS 和普通云服务器对宿主图形驱动的依赖。这项优化尚未立项，不阻塞近期工作。
 
 评估时用同版 minigbm + VKMS 作对照。在不加载 VKMS、不向容器映射 DRM 设备的环境中，验证缓冲区格式、跨进程导入、同步和释放，再用 ANGLE + SwiftShader 比对像素读回、实际截图、帧耗时和峰值内存。单独记录显示合成器是否仍依赖 DRM。若仅缓冲区测试通过，保留原方案。

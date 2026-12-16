@@ -109,7 +109,59 @@ static bool owners() {
     assert(!ok("media.audio_policy", 12));
     return true;
 }
+static void gatekeeper() {
+    using namespace cm17;
+    const std::string secret = "android.hardware.security.sharedsecret.ISharedSecret/gatekeeper";
+    const std::string hal = "android.hardware.gatekeeper.IGatekeeper/default";
+    const std::string daemon = "android.service.gatekeeper.IGateKeeperService";
+#ifdef CM17_GATEKEEPER
+    constexpr bool enabled = true;
+#else
+    constexpr bool enabled = false;
+#endif
+    for (const auto& name : {secret, hal, daemon}) {
+        assert(AuditCaller(name) == enabled);
+        for (uid_t uid : {0, 1000, 1003, 1017, 1041, 1082, 2000, 2900, 9999, 10000}) {
+            assert(CanAdd(uid, name, false) == (enabled && uid == kSystem));
+            assert(!CanAdd(uid, name, true));
+            assert(!CanAdd(uid, name + "2", false));
+            assert(!CanAdd(uid, name + '\0', false));
+            if (enabled) {
+                assert(CanFind(uid, name) == (uid == kSystem || (name == secret && uid == kKeystore)));
+            }
+        }
+    }
+#ifdef CM17_GATEKEEPER
+    struct Entry {
+        struct {
+            uid_t uid;
+            pid_t debugPid;
+        } ctx;
+    };
+    std::map<std::string, Entry> table;
+    auto ok = [&](const std::string& name, pid_t pid) {
+        return GatekeeperOwnerAllowed(table, name, kSystem, pid, false);
+    };
+    assert(!ok(hal, 11) && !ok(daemon, 12) && !ok(secret, 1) && ok(secret, 11));
+    assert(!GatekeeperOwnerAllowed(table, secret, kSystem, 11, true));
+    assert(!GatekeeperOwnerAllowed(table, secret, kKeystore, 11, false));
+    table[secret] = {{kSystem, 11}};
+    assert(!ok(secret, 11) && !ok(daemon, 12) && ok(hal, 11) && !ok(hal, 12));
+    table[hal] = {{kSystem, 11}};
+    assert(!ok(hal, 11) && !ok(daemon, 11) && ok(daemon, 12));
+    table[secret].ctx.uid = 1017;
+    assert(!ok(daemon, 12));
+    table[secret].ctx.uid = kSystem;
+    table[daemon] = {{kSystem, 12}};
+    assert(!ok(daemon, 12) && !ok(daemon, 13));
+    table.erase(secret);
+    assert(!ok(secret, 13));
+    assert(ok("audio", 13));
+#endif
+}
+
 int main() {
     policy();
     assert(owners());
+    gatekeeper();
 }

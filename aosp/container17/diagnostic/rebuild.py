@@ -69,8 +69,13 @@ def relocate_response(args, dest, replacements):
 
 
 def check_modes(platform_services, power_install, composer, minigbm, health=False, power_hal=False, supervision=False,
-                artd=False, netd_listener=False, joint_netd=False, offline_dns=False, nas_offline=False):
+                artd=False, netd_listener=False, joint_netd=False, offline_dns=False, nas_offline=False,
+                gatekeeper=False, boot_apps=False):
     """Only the complete combination enables joint display tracing."""
+    if boot_apps and not (gatekeeper and nas_offline):
+        raise ValueError("Boot app queries require the NAS Gatekeeper fixture")
+    if gatekeeper and not nas_offline:
+        raise ValueError("Gatekeeper requires the offline NAS fixture")
     if nas_offline and (not joint_netd or offline_dns):
         raise ValueError("NAS offline requires joint netd and excludes standalone DNS")
     if offline_dns and any((platform_services, power_install, composer, minigbm, health, power_hal,
@@ -100,9 +105,9 @@ def check_modes(platform_services, power_install, composer, minigbm, health=Fals
 
 def build(work, reuse_bootstrap=None, platform_services=False, power_install=False, composer=False,
           minigbm=False, health=False, power_hal=False, supervision=False, artd=False, netd_listener=False,
-          joint_netd=False, offline_dns=False, nas_offline=False):
+          joint_netd=False, offline_dns=False, nas_offline=False, gatekeeper=False, boot_apps=False):
     joint = check_modes(platform_services, power_install, composer, minigbm, health, power_hal, supervision, artd,
-                        netd_listener, joint_netd, offline_dns, nas_offline)
+                        netd_listener, joint_netd, offline_dns, nas_offline, gatekeeper, boot_apps)
     if any(c.isspace() for c in str(work)):
         raise ValueError("Use a build directory without spaces")
     for src in [*SOURCES, MANAGER_SRC.with_name("Access.h"), MANAGER_SRC.with_name("ServiceManager.h")]:
@@ -118,7 +123,10 @@ def build(work, reuse_bootstrap=None, platform_services=False, power_install=Fal
         else:
             from offline_dns import stage_manager
         manager = MANAGER_SRC.with_name("ServiceManager.cpp")
-        stage_manager(work, manager, MANAGER_SRC, nas_offline=nas_offline)
+        stage_manager(work, manager, MANAGER_SRC, nas_offline=nas_offline, gatekeeper=gatekeeper,
+                      boot_apps=boot_apps)
+        if gatekeeper:
+            policy.write_text("#define CM17_GATEKEEPER 1\n" + policy.read_text())
         if nas_offline:
             policy.write_text("#define CM17_NAS_OFFLINE 1\n" + policy.read_text())
         extra[manager] = MANAGER_DIR / "obj" / manager.with_suffix(".o")
@@ -223,6 +231,10 @@ if __name__ == "__main__":
     parser.add_argument("--offline-dns", action="store_true", help="Standalone netd listener and r2 DNS only")
     parser.add_argument("--nas-offline", action="store_true",
                         help="Add DNS, boot animation, idmap and software audio to the joint netd test")
+    parser.add_argument("--gatekeeper", action="store_true",
+                        help="Enable the r2 software Gatekeeper and gatekeeperd in the NAS fixture")
+    parser.add_argument("--boot-apps", action="store_true",
+                        help="Audit and allow limited queries by verified offline boot packages")
     parser.add_argument("--reuse-bootstrap", type=Path,
                         help="Reuse a trusted prior diagnostic from this exact build tree")
     args = parser.parse_args()
@@ -232,6 +244,6 @@ if __name__ == "__main__":
     print(directory, flush=True)
     build(directory, args.reuse_bootstrap, args.platform_services, args.power_install, args.composer,
           args.minigbm, args.health, args.power_hal, args.supervision, args.artd, args.netd_listener,
-          args.joint_netd, args.offline_dns, args.nas_offline)
+          args.joint_netd, args.offline_dns, args.nas_offline, args.gatekeeper, args.boot_apps)
     print("Reused init and bootstrap libc, rebuilt servicemanager" if args.reuse_bootstrap
           else "Built diagnostic init, bootstrap libc and servicemanager", flush=True)

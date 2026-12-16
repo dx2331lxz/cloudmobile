@@ -15,14 +15,14 @@
 
 - [ ] M1-01 离线 DNS 保留开表错误并拒绝查询，核验监听、双服务归属、五个客户端和原进程存活至少 8 秒。[NAS 离线助手](../../aosp/container17/diagnostic/nas/README.md)保留原版解析器，五种 UID、代理拒绝和双服务同 PID 持续 8 秒通过。共享 Linux 的[另一版诊断库](../../aosp/container17/README.md#离线-dns-专用库对照)仅有主机对照，保留开表错误的运行时路径未验收。
 - [x] M1-02 [J17c](progress.md) 核验 netstats、connectivity 和 network_management 同属原 SystemServer。J19a 记录 ConnectivityService 初始化完成。断网副本无局域网访问监听。
-- [ ] M1-03 逐项解决 Framework 异常直至就绪。[J19a](progress.md) 已越过音频、配套设备和虚拟设备服务，当前阻塞在 BiometricService 获取 Gatekeeper。
-- [ ] M1-04 双 Zygote 和原 SystemServer 同轮稳定至少 8 秒，开机期间无替换。[J17c](progress.md) 短期应答通过，J19a 原 SystemServer 退出，未达到全程稳定。
-- [x] M1-05 [J16c、J17c](progress.md) 核对全部 114 个包、115 条文件结果。ART 严格检查通过，路径错误与 J17c PID 限额事件均为 0。boot.art 与 restorecon 异常另见[技术债](technical-debt.md)。
-- [ ] M1-06 [分阶段联合配置](../../aosp/container17/diagnostic/nas/README.md)已串联挂载、存储、图形、离线网络和软件音频。还需纳入 Gatekeeper 和 lmkd，固化可回退的统一启动配置。
-- [ ] M1-07 空白卷完整冷启动，实读 sys.boot_completed=1 且关键进程正常。[历史十次失败](progress.md)。已同意显示和系统服务前置验证通过后试一次，尚未执行。
-- [ ] M1-08 同次启动确认 SystemUI、Launcher 存活且桌面窗口在前台。
-- [ ] M1-09 [J17c](progress.md) 三帧可识别的动态开机标志通过。待核对已知图层像素、SystemUI 与可识别桌面截图。
-- [ ] M1-10 经控制台点击、滑动和键盘输入，核对画面变化。等 08、09。
+- [ ] M1-03 逐项处理 Framework 异常直至就绪。[J46a](progress.md#nas-断网闹钟与应用联测) 阶段 1000、双路闹钟、解锁和桌面通过。网络管理就绪仍报错，其他进程有启动失败。
+- [x] M1-04 双 Zygote 和原 SystemServer 同轮稳定至少 8 秒，开机期间无替换。[J46a](progress.md#nas-断网闹钟与应用联测) 开机前后均核验身份，开机后相隔 10 秒的 PID 和启动时刻一致，退出复核未替换。
+- [x] M1-05 [J46a](progress.md#nas-断网闹钟与应用联测) ART 核对 114 个计划包和 115 条文件结果，90 跳过、25 执行，无路径错误和任务数限额事件。
+- [ ] M1-06 [J46a](progress.md#nas-断网闹钟与应用联测) 已串联挂载、存储、图形、离线网络、软件音频、Gatekeeper 和 lmkd，原 lmkd 启动前后查询通过。仍需固化可回退的统一启动配置。
+- [ ] M1-07 空白卷完整冷启动核对关键进程、开机属性和动画。[J46a](progress.md#nas-断网闹钟与应用联测) 分阶段自然完成，完整冷启动历史十次失败，获准的一次未用。
+- [x] M1-08 同次启动确认 SystemUI、Launcher 存活且桌面窗口在前台。[J46a](progress.md#nas-断网闹钟与应用联测) 五个原进程核验和相隔至少 9 秒的两次 QuickstepLauncher 焦点、桌面复拍通过，已核对私有截图摘要。
+- [ ] M1-09 J17c 动态标志、[J46a](progress.md#nas-断网闹钟与应用联测) 两张 720×1280 桌面截图及开机后合成器模式回归通过。已知图层像素待验收。
+- [ ] M1-10 [J46a](progress.md#nas-断网闹钟与应用联测) 经测试实例的输入命令正常唤醒和上滑，未覆盖控制台点击、滑动和键盘。
 - [ ] M1-11 同一镜像使用另一空白卷再次通过 07–10。
 - [ ] M1-12 固化镜像摘要、补丁、参数、健康检查与回退步骤，按文档复现。
 
@@ -31,7 +31,7 @@
 - [ ] M2-01 验证网卡、地址、路由、DNS、TCP、UDP、断网重连和框架状态。
 - [ ] M2-02 验证网络权限、流量统计、连通性检查，界定 VPN 支持范围。
 - [ ] M2-03 安装、启动、恢复、卸载 x86_64 APK，验证 WebView 与通知。
-- [ ] M2-04 验证用户存储、私有目录、密钥读写、加密和重启持久化。
+- [ ] M2-04 验证用户存储、私有目录、密钥读写、加密和重启持久化。[J29a](../../aosp/container17/diagnostic/nas/README.md#j29a-的结果与剩余阻塞) 仅覆盖空白用户 0 首次初始化，未启用文件级加密，未验证再次解锁。
 - [ ] M2-05 逐项验证音频、麦克风、摄像头、定位、剪贴板、旋转和分辨率，列出限制。
 
 ## M3 标准容器
