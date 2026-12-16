@@ -18,15 +18,18 @@ image=$1
 fingerprint=$(realpath -e "$2")
 [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config.Entrypoint}}' "$image") == 'linux/amd64 ["/init"]' ]]
 work=$(mktemp -d)
+container=
+stream_pid=
+log=
 cleanup() {
-    if [[ -n ${container:-} ]]; then
-        if [[ -n ${log:-} ]]; then
+    if [[ -n $container ]]; then
+        if [[ -n $log ]]; then
             docker logs --tail 100 "$container" >"$log.stderr" 2>&1 || true
             if [[ $offline == true ]]; then offline_logs last || true; fi
             docker inspect --format 'before cleanup: running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$container" >&2 || true
         fi
         docker rm -f "$container" >/dev/null
-        if [[ -n ${stream_pid:-} ]]; then wait "$stream_pid" || true; fi
+        if [[ -n $stream_pid ]]; then wait "$stream_pid" || true; fi
     fi
     if mountpoint -q "$work/binderfs"; then umount "$work/binderfs" || return 1; fi
     rm -rf -- "$work"
@@ -35,7 +38,6 @@ trap cleanup EXIT
 umask 077
 options=()
 arguments=()
-log=
 if [[ $# -ge 3 ]]; then
     debug=$(realpath -e "$3")
     apex=$(realpath -e "$debug/apex")
@@ -111,10 +113,11 @@ if [[ -n $log ]]; then
     # Android's init.rc mode on these three disposable nodes only.
     chmod 0666 "$work/binderfs"/{binder,hwbinder,vndbinder}
 fi
-container=$(docker create --pull never --network none --read-only --pids-limit 2048 \
+created=$(docker create --pull never --network none --read-only --pids-limit 2048 \
     --memory 4g --security-opt no-new-privileges --cap-drop NET_RAW --cap-drop MKNOD \
     --tmpfs /data:nosuid,nodev,size=2g --tmpfs /mnt:nosuid,nodev,size=64m \
     --tmpfs /metadata:nosuid,nodev,size=16m "${devices[@]}" "${options[@]}" "$image" "${arguments[@]}")
+container=$created
 docker start "$container" >/dev/null
 if [[ ${4:-} == --offline-zygote ]]; then
     # Capture short-lived failures before the first slow service enumeration.

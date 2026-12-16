@@ -32,6 +32,7 @@
 | [淘宝](../../nativebridge/compat/taobao/test_egl.py) | 2 | 1 | 代理查址和输入校验。完整模式增加原库构建校验 |
 | [容器镜像](../../aosp/test_container_image.py) | 3 | 0 | 分区属性文件、init 架构、路径和 Docker 导出对比 |
 | [早期启动诊断](../../aosp/test_init_diagnostic.py) | 8 | 0 | 随机化参数只读预检、就绪探针、容器早退、OOM、首条致命错误、异常文件和清理失败 |
+| [测试副本回收](../../aosp/test_container_cleanup.py) | 3 | 0 | 模拟 Docker，核对四个脚本在继承环境、提前退出、镜像构建和容器创建失败时的清理范围 |
 | [ART 服务](../../aosp/test_artd.py) | 3 | 0 | 服务能力差分、首次优化计划和结果、错误与时序 |
 | [离线网络监听](../../aosp/test_netd_listener.py) | 5 | 0 | 监听生命周期、调用身份、服务发布和原进程进度 |
 | [离线 DNS 原型](../../aosp/test_offline_dns.py) | 8 | 0 | 独立构建、链接筛选、原版输入、旧策略、发布身份、Unix 套接字、稳定接口及反例 |
@@ -43,7 +44,7 @@
 | [NAS 内存统计](../../aosp/test_nas_vmap.py) | 3 | 0 | VMAP_STACK 与 GPU 读取分支、原始输入和错误路径 |
 | [NAS 用户目录](../../aosp/test_nas_vold.py) | 3 | 0 | 用户 0 路径、APEX 清单与运行环境反例 |
 | [NAS 桌面数据](../../aosp/test_nas_installd.py) | 3 | 0 | 标签预读、ENOENT 与 ENODATA、包名、身份和目录属主 |
-| **合计** | **180** | **3** | 178 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
+| **合计** | **183** | **3** | 181 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
 
 另有 [5 项 Rust 用户初始化状态测试](../../aosp/container17/diagnostic/nas/README.md#用户-0-首次初始化)和 1 项指定 `CM17_INSTALLD_R2_ROOT` 后运行的 installd 源码差分，2026-12-16 独立通过，未计入表中合计。
 
@@ -65,7 +66,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个输入都存在，表中全部 183 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个输入都存在，表中全部 186 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 

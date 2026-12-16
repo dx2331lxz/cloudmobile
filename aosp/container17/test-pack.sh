@@ -3,9 +3,11 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
+container_id=
+tag=
 cleanup() {
-    if [[ -n ${container_id:-} ]]; then docker rm -f "$container_id" >/dev/null; fi
-    if [[ -n ${tag:-} ]]; then docker image rm "$tag" >/dev/null; fi
+    if [[ -n $container_id ]]; then docker rm -f "$container_id" >/dev/null; fi
+    if [[ -n $tag ]]; then docker image rm "$tag" >/dev/null; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -45,15 +47,17 @@ mv vendor.sparse vendor.img
 pack
 if [[ -n ${1:-} ]]; then
     if [[ $1 == --dockerfile ]]; then
-        tag="cloudmobile/pack-test:$(basename "$work")"
+        candidate="cloudmobile/pack-test:$(basename "$work")"
         mkdir context
         cp rootfs.tar context/
-        docker build --platform linux/amd64 -q -t "$tag" -f "$here/Dockerfile" context
+        docker build --platform linux/amd64 -q -t "$candidate" -f "$here/Dockerfile" context
     else
-        tag=$(bash "$here/import.sh" rootfs.tar)
+        candidate=$(bash "$here/import.sh" rootfs.tar)
     fi
-    container_id=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    tag=$candidate
+    created=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
         --entrypoint /system/bin/busybox "$tag" sleep 90)
+    container_id=$created
     pid=$(docker inspect --format '{{.State.Pid}}' "$container_id")
     [[ $pid -gt 1 ]]
     [[ $(docker exec "$container_id" /system/bin/busybox cat /etc/probe) == system ]]

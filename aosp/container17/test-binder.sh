@@ -5,11 +5,13 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/binder.sh"
 work=$(mktemp -d)
+holder=
+tag=
 cd "$work"
 mkdir first second bin
 cleanup() {
-    if [[ -n ${holder:-} ]]; then docker rm -f "$holder" >/dev/null; fi
-    if [[ -n ${tag:-} ]]; then docker image rm "$tag" >/dev/null; fi
+    if [[ -n $holder ]]; then docker rm -f "$holder" >/dev/null; fi
+    if [[ -n $tag ]]; then docker image rm "$tag" >/dev/null; fi
     for dir in first second; do
         if mountpoint -q "$work/$dir"; then umount "$work/$dir" || return 1; fi
     done
@@ -17,14 +19,16 @@ cleanup() {
 }
 trap cleanup EXIT
 compile_binder_probe "$work/bin/check"
-tag="cloudmobile/binder-probe:$(basename "$work")"
-tar -cf - bin | docker import - "$tag"
+candidate="cloudmobile/binder-probe:$(basename "$work")"
+tar -cf - bin | docker import - "$candidate"
+tag=$candidate
 opts=(--cap-drop ALL --security-opt no-new-privileges --network none --read-only)
 if docker run --rm "${opts[@]}" "$tag" /bin/check; then exit 1; else test $? -eq 2; fi
 for dir in first second; do
     prepare_binder "$work/$dir" "$work/bin/check" devices
     if [[ $dir == first ]]; then
-        holder=$(docker run -d "${opts[@]}" "${devices[@]}" "$tag" /bin/check hold)
+        created=$(docker run -d "${opts[@]}" "${devices[@]}" "$tag" /bin/check hold)
+        holder=$created
         for _ in {1..30}; do
             if docker logs "$holder" | grep -qx ready; then break; fi
             sleep 0.2

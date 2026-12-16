@@ -19,11 +19,13 @@ if (( $# )); then
     [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config.Entrypoint}}' "$image") == 'linux/amd64 ["/init"]' ]]
 fi
 work=$(mktemp -d)
+container=
+tag=
 cd "$work"
 mkdir bin
 cleanup() {
-    if [[ -n ${container:-} ]]; then docker rm -f "$container" >/dev/null; fi
-    if [[ -n ${tag:-} ]]; then docker image rm "$tag" >/dev/null; fi
+    if [[ -n $container ]]; then docker rm -f "$container" >/dev/null; fi
+    if [[ -n $tag ]]; then docker image rm "$tag" >/dev/null; fi
     for dir in "$work"/*-fs; do
         if mountpoint -q "$dir"; then umount "$dir" || return 1; fi
     done
@@ -40,8 +42,9 @@ if (( $# )); then
     baseline=stock
 else
     g++ -std=c++17 -O2 -static -Wall -Wextra -Werror "$here/diagnostic/binder_ipc.cpp" -o bin/ipc
-    tag="cloudmobile/binder-ipc:$(basename "$work")"
-    tar -cf - bin | docker import - "$tag"
+    candidate="cloudmobile/binder-ipc:$(basename "$work")"
+    tar -cf - bin | docker import - "$candidate"
+    tag=$candidate
     image=$tag
     program=/bin/ipc
     baseline=context
@@ -68,8 +71,9 @@ for mode in "${modes[@]}"; do
         client=(client "$mode")
         marker="^ready mode=$mode "
     fi
-    container=$(docker run -d "${opts[@]}" "${devices[@]:0:4}" --user 1000:1000 \
+    created=$(docker run -d "${opts[@]}" "${devices[@]:0:4}" --user 1000:1000 \
         --entrypoint "$program" "$image" "${server[@]}")
+    container=$created
     for _ in {1..30}; do
         if docker logs "$container" 2>/dev/null | grep -q "$marker"; then break; fi
         [[ $(docker inspect --format '{{.State.Running}}' "$container") == true ]] || break
