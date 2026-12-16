@@ -44,15 +44,29 @@ class ManifestTests(unittest.TestCase):
 
 class ContainerBootTests(unittest.TestCase):
     fingerprint = "CloudMobile/cloudmobile_x86_64/cloudmobile_x86_64:17/CP4A.261205.010/abc:userdebug/test-keys"
+    baseline = {
+        "sys.boot_completed": "1",
+        "init.svc.bootanim": "stopped",
+        "service.bootanim.exit": "1",
+        "ro.build.version.release": "17",
+        "ro.build.version.codename": "REL",
+        "ro.build.version.sdk": "37",
+        "ro.build.version.sdk_full": "37.2",
+        "ro.build.version.security_patch": "2026-12-05",
+        "ro.vendor.build.security_patch": "2026-12-05",
+        "ro.build.id": "CP4A.261205.010",
+        "ro.build.type": "userdebug",
+        "ro.product.cpu.abi": "x86_64",
+        "ro.product.device": "cloudmobile_x86_64",
+        "ro.product.name": "cloudmobile_x86_64",
+        "ro.dalvik.vm.native.bridge": "0",
+        "ro.build.fingerprint": fingerprint,
+        "ro.build.version.incremental": "abc",
+    }
 
     def properties(self, **changes):
-        props = {
-            **verify.EXPECTED, "ro.product.device": "cloudmobile_x86_64",
-            "ro.product.name": "cloudmobile_x86_64", "ro.build.fingerprint": self.fingerprint,
-            "ro.vendor.build.security_patch": verify.EXPECTED["ro.build.version.security_patch"],
-            "ro.build.version.incremental": "abc", **changes,
-        }
-        return "\n".join(f"[{key}]: [{value}]" for key, value in props.items())
+        props = {**self.baseline, **changes}
+        return "\n".join(f"[{key}]: [{value}]" for key, value in props.items() if value is not None)
 
     def test_container_and_reference_are_distinct(self):
         verify.verify_container_properties(self.properties(), self.fingerprint)
@@ -60,6 +74,31 @@ class ContainerBootTests(unittest.TestCase):
             verify.verify_boot(self.properties(), self.fingerprint)
         with self.assertRaises(ValueError):
             verify.verify_container_properties(self.properties(), BootTests.fingerprint)
+
+    def test_container_requires_both_animation_properties(self):
+        for key, values in [
+            ("init.svc.bootanim", (None, "", "running", "stopping", "stopped ")),
+            ("service.bootanim.exit", (None, "", "0", "01", "true")),
+        ]:
+            for value in values:
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    verify.verify_container_properties(self.properties(**{key: value}), self.fingerprint)
+
+    def test_j51b_animation_restarted_with_boot_completed_still_set(self):
+        properties = self.properties(**{
+            "sys.boot_completed": "1", "init.svc.bootanim": "running", "service.bootanim.exit": "0",
+        })
+        with self.assertRaises(ValueError):
+            verify.verify_container_properties(properties, self.fingerprint)
+
+    def test_container_rejects_conflicting_required_lines_in_either_order(self):
+        valid = self.properties()
+        for key, value in self.baseline.items():
+            wrong = {"stopped": "running", "1": "0"}.get(value, "invalid")
+            line = f"[{key}]: [{wrong}]"
+            for position, text in [("first", f"{line}\n{valid}"), ("last", f"{valid}\n{line}")]:
+                with self.subTest(key=key, wrong_line=position), self.assertRaises(ValueError):
+                    verify.verify_container_properties(text, self.fingerprint)
 
     def test_container_mismatch(self):
         for key, value in [
@@ -94,6 +133,10 @@ class BootTests(unittest.TestCase):
 
     def test_native(self):
         self.check()
+
+    def test_cuttlefish_does_not_require_container_animation_state(self):
+        self.check(**{"init.svc.bootanim": None, "service.bootanim.exit": None})
+        self.check(**{"init.svc.bootanim": "running", "service.bootanim.exit": "0"})
 
     def test_invalid_local_fingerprint(self):
         for invalid in ("test1/extra", "test1 extra", "test1\nextra", ""):

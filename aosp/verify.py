@@ -61,18 +61,25 @@ def verify_boot(properties, fingerprint):
 def verify_container_properties(properties, fingerprint):
     name = "cloudmobile_x86_64"
     expected = {**EXPECTED, "ro.product.device": name, "ro.product.name": name,
+                "init.svc.bootanim": "stopped", "service.bootanim.exit": "1",
                 "ro.vendor.build.security_patch": EXPECTED["ro.build.version.security_patch"]}
     _verify_properties(properties, fingerprint, f"CloudMobile/{name}/{name}", expected)
 
 
 def _verify_properties(properties, fingerprint, prefix, required):
-    props = dict(re.findall(r"^\[([^\]]+)\]: \[(.*)\]$", properties, re.MULTILINE))
     match = re.fullmatch(prefix + r":17/CP4A\.261205\.010/([^/:\s]+):userdebug/[^/\s]+", fingerprint)
     if not match:
         raise ValueError(f"unexpected build fingerprint: {fingerprint!r}")
     expected = dict(required)
     expected["ro.build.fingerprint"] = fingerprint
     expected["ro.build.version.incremental"] = match.group(1)
+    props = {}
+    for line in properties.splitlines():
+        item = re.fullmatch(r"\[([^\]]+)\]: \[(.*)\]", line)
+        if item and item[1] in expected:
+            if item[1] in props:
+                raise ValueError(f"duplicate property: {item[1]}")
+            props[item[1]] = item[2]
     errors = [f"{k}: expected {v}, got {props.get(k)!r}"
               for k, v in expected.items() if props.get(k) != v]
     if errors:
