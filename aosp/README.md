@@ -90,3 +90,15 @@ Blueprint 用 `env -i` 启动 soong_build，外层设置的 GOMEMLIMIT 不会传
 开机必须报告 sys.boot_completed=1、Android 17 REL、SDK 37 和 sdk_full=37.2、指定补丁与构建号、userdebug、vsoc_x86_64、x86_64 主 ABI，以及 ro.dalvik.vm.native.bridge=0。指纹及增量号须与当次镜像匹配。两次独立构建均通过才完成第一阶段。镜像字节级复现和真机一致性另行验证。
 
 该 [BoardConfig.mk](https://android.googlesource.com/device/google/cuttlefish/+/2258630a0f683a875b0d84c387e9c4cddd69c406/vsoc_x86_64/BoardConfig.mk) 还声明了 ARM 的桥接 ABI。这里按 [ART 默认属性](https://android.googlesource.com/platform/build/+/db2af4273fbe327f4d082f92e42193fbbedc3d1b/target/product/runtime_libart.mk) 核对开关，并在 getprop.txt 保留完整 ABI 列表。仅凭列表中的 arm64-v8a 不能判定翻译引擎已经加载。
+
+2026-12-15 独立容器产品已完成四分区全量构建和 Docker 导入校验。[第十次无 KVM 冷启动](container17/README.md#第十次冷启动)通过 Binder、模块提交和 odsign 完成等待，主、次 Zygote 均被拉起，随后因多个服务失败退出。该次冷启动未观察到 system_server、开机完成或有效显示，后续整机重试已暂停。此结果仅适用于 cloudmobile_x86_64，Cuttlefish 参考构建的历史状态保持独立。配置、镜像摘要和验收记录见[Android 17 容器移植](container17/README.md)。
+
+[四服务独立验证](container17/README.md#第十次后的四服务独立验证)确认缩减能力后 lmkd 和 SurfaceFlinger 均能进入原版程序。[两项原版开关对照](container17/README.md#图形预加载与内存监控对照)定位原权限下的挂载失败。延迟监控的 lmkd 通过开机前只读查询，开机后的压力监控仍待验证。
+
+[Docker 双 Zygote 验证](container17/README.md#docker-双-zygote-验证)确认独立挂载空间、真实 ABI 和 PID 应答，以及 system_server 进入容器自己的 cgroup。[P6 至 P11 独立验证](container17/README.md#双-zygote-与系统服务)解决了此前的优先级和共享内存问题，P9 至 P11 连续通过八秒持续性检查。SystemServer 已读取 40 个 APEX 模块，找到原版 installd 并完成电源管理初始化。P11 在 StartDisplayManager 等待 SurfaceFlingerAIDL。
+
+[CPU 离屏绘图](container17/README.md#cpu-离屏绘图)的两帧像素校验通过。[图形独立实验 B2](container17/README.md#合成器与图形缓冲区)使用 VKMS 枚举显示。[联合实验](container17/README.md#系统服务与图形联合验证)在 J12 至 J16 先后遇到黑屏、ART 路径错误和网络依赖缺失。
+
+2026-12-16 [NAS 断网分阶段验证](container17/diagnostic/nas/README.md)首次进入真实 Launcher3 桌面。J46a 原 SystemServer 收到两类闹钟，阶段 1000 返回，动画自然停止。用户 0 解锁后，SystemUI 与 Launcher3 各启动一次，上滑后桌面获得焦点。其他应用仍有异常，完整冷启动与控制台交互待验收，见[近期联测](../docs/container17/progress.md#nas-断网闹钟与应用联测)。
+
+[ReDroid 对照及单次 Linux 实验](container17/README.md#zygote-挂载隔离与-redroid-对照)未发现两份 Android 17 补丁直接修改 Zygote 的挂载空间创建。非特权实验在建立用户映射时被拒。后续 Docker 探针在额外授予 SYS_ADMIN 并解除该容器 AppArmor 限制后验证了两个 Linux 子进程的挂载隔离。

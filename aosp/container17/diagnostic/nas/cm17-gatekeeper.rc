@@ -1,0 +1,13 @@
+service cm17-gatekeeper /system/bin/cm17-gatekeeper
+    class early_hal
+    user system
+    group system
+    disabled
+    oneshot
+
+service gatekeeperd /system/bin/gatekeeperd /data/misc/gatekeeper
+    class late_start
+    user system
+    group system
+    disabled
+    oneshot

@@ -1,0 +1,199 @@
+--- a/src/maintenance.rs
++++ b/src/maintenance.rs
+@@ -60,4 +60,6 @@
+
+ pub(crate) mod offline;
++pub(crate) mod first_user;
++mod first_user_policy;
+
+ #[cfg(test)]
+@@ -132,5 +134,10 @@
+     ) -> Result<()> {
+         // Permission check. Must return on error. Do not touch the '?'.
+-        check_keystore_permission(KeystorePerm::ChangeUser).context(ks_err!())?;
++        if offline::active() {
++            let size = match &password { Password::Ref(v) => v.len(), Password::Owned(_) => 0 };
++            first_user::initialize(user.0, allow_existing, size)?;
++        } else {
++            check_keystore_permission(KeystorePerm::ChangeUser).context(ks_err!())?;
++        }
+
+         let mut skm = SUPER_KEY.write().unwrap();
+@@ -620,9 +627,12 @@
+         allow_existing: bool,
+     ) -> BinderResult<()> {
+-        offline::authorize(false)?;
+         let user = AndroidUserId(user_id);
+         info!("initUserSuperKeys({user:?}, allow_existing={allow_existing})");
+         let _wp = wd::watch("IKeystoreMaintenance::initUserSuperKeys");
+-        self.init_user_super_keys(user, password.into(), allow_existing).map_err(into_logged_binder)
++        let result = self.init_user_super_keys(user, password.into(), allow_existing);
++        if offline::active() {
++            first_user::initialized(result.is_ok());
++        }
++        result.map_err(into_logged_binder)
+     }
+
+--- a/src/security_level.rs
++++ b/src/security_level.rs
+@@ -15,4 +15,5 @@
+ //! This crate implements the IKeystoreSecurityLevel interface.
+
++use crate::maintenance::{first_user, offline};
+ use crate::attestation_key_utils::{get_attest_key_info, AttestationKeyInfo};
+ use crate::audit_log::{
+@@ -286,5 +287,9 @@
+                                 caller_uid,
+                                 |k, av| {
+-                                    check_key_permission(KeyPerm::Use, k, &av)?;
++                                    if offline::active() {
++                                        first_user::use_key(k, av.is_some())?;
++                                    } else {
++                                        check_key_permission(KeyPerm::Use, k, &av)?;
++                                    }
+                                     if forced {
+                                         check_key_permission(KeyPerm::ReqForcedOp, k, &av)?;
+@@ -837,5 +842,10 @@
+
+         // import_key requires the rebind permission.
+-        check_key_permission(KeyPerm::Rebind, &key, &None).context(ks_err!("In import_key."))?;
++        if offline::active() {
++            first_user::import(&key, _attestation_key, params, flags, key_data.len(),
++                               self.security_level)?;
++        } else {
++            check_key_permission(KeyPerm::Rebind, &key, &None).context(ks_err!("In import_key."))?;
++        }
+
+         let params = self
+@@ -1185,4 +1195,8 @@
+     ) -> binder::Result<CreateOperationResponse> {
+         let _wp = self.watch("IKeystoreSecurityLevel::createOperation");
++        if offline::active() {
++            first_user::decrypt(key, operation_parameters, forced, self.security_level)
++                .map_err(into_logged_binder)?;
++        }
+         security_level_manager::notify_operation_performed(self.security_level);
+         let (latency, result) =
+@@ -1240,4 +1254,7 @@
+         let (latency, result) =
+             crate::timed_call!(self.import_key(key, attestation_key, params, flags, key_data));
++        if offline::active() {
++            first_user::imported(&result).map_err(into_logged_binder)?;
++        }
+         log_key_creation_event_stats(
+             AppUid::calling().0 as i32,
+--- a/src/service.rs
++++ b/src/service.rs
+@@ -16,4 +16,5 @@
+ //! AIDL spec.
+
++use crate::maintenance::{first_user, offline};
+ use std::collections::HashMap;
+
+@@ -152,5 +153,9 @@
+                         KeyEntryLoadBits::PUBLIC,
+                         caller_uid,
+-                        |k, av| check_key_permission(KeyPerm::GetInfo, k, &av),
++                        |k, av| if offline::active() {
++                            first_user::retrieved(k, av.is_some())
++                        } else {
++                            check_key_permission(KeyPerm::GetInfo, k, &av)
++                        },
+                     )
+                 })
+@@ -405,8 +410,14 @@
+     ) -> binder::Result<Strong<dyn IKeystoreSecurityLevel>> {
+         let _wp = wd::watch_millis_with("IKeystoreService::getSecurityLevel", 500, security_level);
++        if offline::active() && binder::ThreadState::get_calling_uid() != 0 {
++            first_user::level(security_level).map_err(into_logged_binder)?;
++        }
+         self.get_security_level(security_level).map_err(into_logged_binder)
+     }
+     fn getKeyEntry(&self, key: &KeyDescriptor) -> binder::Result<KeyEntryResponse> {
+         let _wp = wd::watch("IKeystoreService::get_key_entry");
++        if offline::active() {
++            first_user::lookup(key).map_err(into_logged_binder)?;
++        }
+         self.get_key_entry(key).map_err(into_logged_binder)
+     }
+--- a/src/operation.rs
++++ b/src/operation.rs
+@@ -127,4 +127,5 @@
+ //! Either way, we have to revaluate the pruning scores.
+
++use crate::maintenance::{first_user, offline};
+ use crate::enforcements::AuthInfo;
+ use crate::error::{
+@@ -889,4 +890,7 @@
+     fn update(&self, input: &[u8]) -> binder::Result<Option<Vec<u8>>> {
+         let _wp = wd::watch("IKeystoreOperation::update");
++        if offline::active() {
++            first_user::operation(input.len(), false).map_err(into_logged_binder)?;
++        }
+         self.with_locked_operation(
+             |op| op.update(input).context(ks_err!("KeystoreOperation::update")),
+@@ -902,14 +906,23 @@
+     ) -> binder::Result<Option<Vec<u8>>> {
+         let _wp = wd::watch("IKeystoreOperation::finish");
+-        self.with_locked_operation(
++        if offline::active() {
++            first_user::operation(input.map_or(0, |b| b.len()), signature.is_some()).map_err(into_logged_binder)?;
++        }
++        let result = self.with_locked_operation(
+             |op| op.finish(input, signature).context(ks_err!("KeystoreOperation::finish")),
+             true,
+             input.map_or(0, |v| v.len()),
+-        )
+-        .map_err(into_logged_binder)
++        );
++        if offline::active() {
++            first_user::finished(result.is_ok());
++        }
++        result.map_err(into_logged_binder)
+     }
+
+     fn abort(&self) -> binder::Result<()> {
+         let _wp = wd::watch("IKeystoreOperation::abort");
++        if offline::active() {
++            first_user::operation(0, false).map_err(into_logged_binder)?;
++        }
+         let result = self.with_locked_operation(
+             |op| op.abort(Outcome::Abort).context(ks_err!("KeystoreOperation::abort")),
+--- a/src/authorization.rs
++++ b/src/authorization.rs
+@@ -15,4 +15,5 @@
+ //! This module implements IKeystoreAuthorization AIDL interface.
+
++use crate::maintenance::{first_user, offline};
+ use crate::async_task::AsyncTask;
+ use crate::error::Error as KeystoreError;
+@@ -241,7 +242,11 @@
+     fn update_lock_state(&self, op: LockStateNotification) {
+         // Send the notification to the async task to be acted on there.
+-        info!("add {op:?} to notification queue");
++        if !offline::active() {
++            info!("add {op:?} to notification queue");
++        }
+         self.async_task.queue_hi(|_shelf| {
+-            info!("process {op:?} from notification queue");
++            if !offline::active() {
++                info!("process {op:?} from notification queue");
++            }
+             DeviceLockState::update(op)
+         });
+@@ -321,7 +326,12 @@
+     fn onDeviceUnlocked(&self, user_id: i32, password: Option<&[u8]>) -> BinderResult<()> {
+         let _wp = wd::watch("IKeystoreAuthorization::onDeviceUnlocked");
+-        check_keystore_permission(KeystorePerm::Unlock)
+-            .context(ks_err!("caller missing Unlock permissions"))
+-            .map_err(into_logged_binder)?;
++        if offline::active() {
++            first_user::unlock(user_id, password.map_or(0, |v| v.len()))
++                .map_err(into_logged_binder)?;
++        } else {
++            check_keystore_permission(KeystorePerm::Unlock)
++                .context(ks_err!("caller missing Unlock permissions"))
++                .map_err(into_logged_binder)?;
++        }
+
+         let user = AndroidUserId(user_id);

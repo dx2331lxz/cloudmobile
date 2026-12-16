@@ -1,0 +1,30 @@
+--- a/Binder.cpp
++++ b/Binder.cpp
+@@ -50,2 +50,3 @@
+ #include "RpcState.h"
++#include "binder_metadata.h"
+ #include "Utils.h"
+@@ -329,3 +330,4 @@
+     bool mRequestingSid = false;
++    bool mDiagnosticRestricted = false;
+     bool mInheritRt = false;
+     bool mRecordingOn = false;
+@@ -493,4 +495,12 @@
+     uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags)
+ {
++    const Extras* extra = mExtras.load(std::memory_order_acquire);
++    if (extra && extra->mDiagnosticRestricted && !cm17::check(getInterfaceDescriptor(), code, data, reply, flags)) {
++#ifdef CM17_NAS_DEVICE_REFUSAL
++        return cm17::refuseNotice(getInterfaceDescriptor(), code, data, reply, flags);
++#else
++        return PERMISSION_DENIED;
++#endif
++    }
+     bool tracingEnabled = get_trace_enabled_tags() & ATRACE_TAG_AIDL;
+     if (tracingEnabled) {
+@@ -685,2 +691,4 @@
+-    e->mRequestingSid = requestingSid;
++    // Pin the restriction on this object before it can be exported. No per-call opt-out.
++    e->mDiagnosticRestricted |= requestingSid && cm17::restricted(*this);
++    e->mRequestingSid = requestingSid && !e->mDiagnosticRestricted;
+ }

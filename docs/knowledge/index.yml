@@ -24,6 +24,16 @@
   status: APPROVED
   scope: 负责人参与、权限与测试分级、任务交接和最终提交确认
   source: docs/adr/0005-agent-workflow.md
+- id: ADR-0007
+  topic: Agent 按目标自主开发与本地调试
+  status: APPROVED
+  scope: L2、L3 模块内自主实施权限、普通本地调试和受限操作的停止条件，Docker 隔离实验见 ADR-0008
+  source: docs/adr/0007-agent-autonomy.md
+- id: ADR-0008
+  topic: Docker 隔离实验按任务授权
+  status: APPROVED
+  scope: Android 17 等 Docker 适配的容器内权限、增量构建与启停、临时资源回收、重试及停止条件
+  source: docs/adr/0008-docker-workflow.md
 - id: AOSP-LOCK-001
   topic: AOSP 17 QPR2 固定清单
   status: VERIFIED
@@ -40,3 +50,13 @@
   status: OBSERVED
   scope: 2026-12-13 的预编译镜像 CP41.260831.015，Google Native Bridge
   source: prebuilt17/README.md
+- id: AOSP-GFX-001
+  topic: Android 17 容器图形后续优化，评估基于 memfd 的纯内存 Gralloc 5
+  status: HYPOTHESIS
+  scope: NAS 已验证 minigbm 的实验性 memfd 后端可显示开机动画，独立实现 Gralloc 5 的价值和跨机兼容性仍待评估
+  source: docs/roadmap.md
+- id: AOSP-OBS-002
+  topic: Android 17 NAS 断网 Docker 开机动画、软件音频、Gatekeeper 和系统应用启动
+  status: OBSERVED
+  scope: 2026-12-16 r2 分阶段联合测试 J17c 至 J46a，Gatekeeper、两类闹钟、阶段 1000 和空白用户 0 首次解锁通过。J46a 原 SystemUI 与 Launcher3 各启动一次，上滑后两次取得桌面焦点。仍有其他进程启动失败。未验证完整冷启动和控制台交互
+  source: aosp/container17/diagnostic/nas/README.md

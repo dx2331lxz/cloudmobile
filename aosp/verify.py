@@ -1,4 +1,4 @@
-"""Verify a repo export or a booted, unmodified Android 17 QPR2 reference build."""
+"""Verify an Android 17 QPR2 repo export or product-specific boot properties."""
 
 import argparse
 import hashlib
@@ -55,14 +55,31 @@ def verify_manifest(actual, sample=False):
 
 
 def verify_boot(properties, fingerprint):
-    props = dict(re.findall(r"^\[([^\]]+)\]: \[(.*)\]$", properties, re.MULTILINE))
-    match = re.fullmatch(r"[^/\s]+/aosp_cf_x86_64_phone/vsoc_x86_64:17/"
-                         r"CP4A\.261205\.010/([^/:\s]+):userdebug/[^/\s]+", fingerprint)
+    _verify_properties(properties, fingerprint, r"[^/\s]+/aosp_cf_x86_64_phone/vsoc_x86_64", EXPECTED)
+
+
+def verify_container_properties(properties, fingerprint):
+    name = "cloudmobile_x86_64"
+    expected = {**EXPECTED, "ro.product.device": name, "ro.product.name": name,
+                "init.svc.bootanim": "stopped", "service.bootanim.exit": "1",
+                "ro.vendor.build.security_patch": EXPECTED["ro.build.version.security_patch"]}
+    _verify_properties(properties, fingerprint, f"CloudMobile/{name}/{name}", expected)
+
+
+def _verify_properties(properties, fingerprint, prefix, required):
+    match = re.fullmatch(prefix + r":17/CP4A\.261205\.010/([^/:\s]+):userdebug/[^/\s]+", fingerprint)
     if not match:
         raise ValueError(f"unexpected build fingerprint: {fingerprint!r}")
-    expected = dict(EXPECTED)
+    expected = dict(required)
     expected["ro.build.fingerprint"] = fingerprint
     expected["ro.build.version.incremental"] = match.group(1)
+    props = {}
+    for line in properties.splitlines():
+        item = re.fullmatch(r"\[([^\]]+)\]: \[(.*)\]", line)
+        if item and item[1] in expected:
+            if item[1] in props:
+                raise ValueError(f"duplicate property: {item[1]}")
+            props[item[1]] = item[2]
     errors = [f"{k}: expected {v}, got {props.get(k)!r}"
               for k, v in expected.items() if props.get(k) != v]
     if errors:
@@ -76,15 +93,19 @@ def main():
     check = commands.add_parser("manifest", help="check a repo manifest -r export")
     check.add_argument("actual", type=Path)
     check.add_argument("--sample", action="store_true", help="check only the four smoke-test projects")
-    boot = commands.add_parser("boot", help="check saved adb shell getprop against local build")
-    boot.add_argument("properties", type=Path)
-    boot.add_argument("fingerprint", type=Path)
+    for name, product in (("boot", "Cuttlefish"), ("container-properties", "CloudMobile")):
+        boot = commands.add_parser(name, help=f"check getprop against local {product} build")
+        boot.add_argument("properties", type=Path)
+        boot.add_argument("fingerprint", type=Path)
     args = parser.parse_args()
     if args.command == "lock":
         check_lock()
     elif args.command == "manifest":
         count = verify_manifest(args.actual, args.sample)
         print(f"Verified {count} projects ({'sample only' if args.sample else 'Linux default'}).")
+    elif args.command == "container-properties":
+        verify_container_properties(args.properties.read_text(), args.fingerprint.read_text().strip())
+        print("Verified container build properties only. Check Binder, display and isolation separately.")
     else:
         verify_boot(args.properties.read_text(errors="replace"), args.fingerprint.read_text().strip())
         print("Verified Android 17 QPR2 native reference boot and fingerprint.")

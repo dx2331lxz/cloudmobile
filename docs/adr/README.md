@@ -9,5 +9,8 @@
 | [0003](0003-validation.md) | 分离公开检查、私有输入和设备验收 | 已采纳 |
 | [0004](0004-knowledge.md) | 区分技术证据、历史记录与工程决策 | 已采纳 |
 | [0005](0005-agent-workflow.md) | 分级协作与版本确认 | 已采纳 |
+| [0006](0006-container17.md) | 独立的 Android 17 x86_64 容器产品 | 已采纳 |
+| [0007](0007-agent-autonomy.md) | 按目标自主开发与本地调试 | 已采纳 |
+| [0008](0008-docker-workflow.md) | Docker 隔离实验按任务授权 | 已采纳 |
 
 新增记录复制[模板](template.md)，编号顺延。在对应 Issue 和 PR 中关联。

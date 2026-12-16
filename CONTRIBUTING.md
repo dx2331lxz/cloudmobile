@@ -2,15 +2,15 @@
 
 从[开发环境](docs/development/README.md)、[系统架构](docs/architecture/README.md)和[测试矩阵](docs/testing/README.md)开始。项目使用单仓库、短期分支和 PR。主分支应始终可以通过公开验证。
 
-按[协作流程](docs/development/agent-workflow.md)分别评定决策等级和测试等级。任务中断时，按[交接模板](docs/development/handoff.md)保留已用尝试次数、证据和待确认的权限。主 Agent 在项目看板维护进度，PR 最新提交变化时重新进入审查。
+按[协作流程](docs/development/agent-workflow.md)分别评定决策等级和测试等级。任务中断时，按[交接模板](docs/development/handoff.md)保留证据、受限操作的累计次数和待确认的权限。主 Agent 在项目看板维护进度，PR 最新提交变化时重新进入审查。
 
-## 从 Issue 到 PR
+## 从任务到 PR
 
-1. 使用[任务](.github/ISSUE_TEMPLATE/task.yml)或[故障](.github/ISSUE_TEMPLATE/bug.yml)模板描述目标、非目标和可复现验收条件。关联目标里程碑。小型文档修正可直接在 PR 说明。
-2. 影响模块边界、公共接口、依赖策略或测试环境的选择，先补[技术决策记录](docs/adr/README.md)。新增、引用或纠正技术结论时遵循[知识分级与纠错规范](docs/knowledge/README.md)。
+1. L2、L3 目标明确即可自主开发，无需先建 Issue，可直接在 PR 说明目标、范围和验收条件。需要 Issue 时使用[任务](.github/ISSUE_TEMPLATE/task.yml)或[故障](.github/ISSUE_TEMPLATE/bug.yml)模板，关联目标里程碑。
+2. L4 架构、技术路线、重要依赖或跨模块契约变化先讨论并取得负责人确认。涉及模块边界、公共接口、依赖策略或测试环境的决策先补[技术决策记录](docs/adr/README.md)。新增、引用或纠正技术结论时遵循[知识分级与纠错规范](docs/knowledge/README.md)。
 3. 从最新 main 创建短期分支。常用前缀包括 `feat/`、`fix/`、`refactor/`、`docs/`、`experiment/`。Codex 使用 `codex/`。
 4. 保持每个提交目标单一。故障修复先复现，再补回归用例。不要混入无关格式化、生成文件及个人配置。
-5. 执行下列检查，按变更范围补充设备验收。检查暂存内容后推送分支，使用[PR 模板](.github/pull_request_template.md)关联 Issue。
+5. 执行下列检查，按变更范围补充设备验收。检查暂存内容后推送分支，使用[PR 模板](.github/pull_request_template.md)关联已有 Issue（如有）。
 6. 检查最终提交的 CI 结果和差异，安排独立 Agent 审查。向项目负责人报告 PR、提交 SHA、变更、验证、审查结论和风险。所有进入 `main` 的变更都须经负责人对该版本最终确认。若提交变化，重新验证、审查并确认。
 
 ```bash

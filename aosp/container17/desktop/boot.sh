@@ -1,0 +1,278 @@
+#!/system/bin/sh
+# One boot of the offline userdebug image, launched by Android init.
+set -eu
+export PATH=/system/bin
+umask 077
+test -p /dev/kmsg
+exec >>/dev/kmsg 2>&1
+state=/dev/cm17
+mkdir "$state"
+phase=preflight
+trap 'echo "cm17-desktop exit=$? phase=$phase line=$LINENO"' EXIT
+
+expect() {
+    local wanted=$1 actual
+    shift
+    actual=$("$@") || return 1
+    test "$actual" = "$wanted"
+}
+wait_for() {
+    local end=$((SECONDS + $1))
+    shift
+    until "$@"; do
+        if [ "$SECONDS" -ge "$end" ]; then
+            echo "cm17-desktop timeout $*"
+            exit 1
+        fi
+        sleep .4
+    done
+}
+prop() {
+    local value
+    value=$(getprop "$1") || return 1
+    test "$value" = "$2"
+}
+registered() {
+    local value
+    value=$(service check "$1") || return 1
+    test "$value" = "Service $1: found"
+}
+owner() {
+    local value
+    value=$(dumpsys --pid "$1" 2>/dev/null) || return 1
+    test "$value" = "$server"
+}
+logged() {
+    local lines
+    lines=$(logcat -d -b system -b main --pid="$1" '*:V') || return 1
+    printf '%s\n' "$lines" | grep -Fq "$2"
+}
+start_service() {
+    phase=$1
+    echo "cm17-desktop start $1"
+    setprop ctl.start "$1"
+    wait_for 20 prop "init.svc.$1" running
+    shift
+    for iface in "$@"; do wait_for 25 registered "$iface"; done
+}
+remember() {
+    local pid ticks again check end=$((SECONDS + $2))
+    # A failed lookup with no match is the only retryable outcome. Never rebase
+    # the identity on a second successful lookup after a restart.
+    until pid=$(pidof "$1"); do
+        test "$?" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
+        sleep .4
+    done
+    case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
+    ticks=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
+    case "$ticks" in ''|*[!0-9]*) exit 1 ;; esac
+    again=$(pidof "$1")
+    test "$again" = "$pid"
+    check=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
+    test "$check" = "$ticks"
+    echo "$pid:$ticks" >"$state/$1"
+    echo "cm17-desktop identity $1 $pid:$ticks"
+}
+cache() {
+    expect null cmd device_config get activity_manager "$1"
+    cmd device_config put activity_manager "$1" "$2"
+    expect "$2" cmd device_config get activity_manager "$1"
+}
+
+# A read-only, per-instance file becomes non-empty only after the host matches
+# the private cgroup and pressure mount to the new container's identity.
+wait_for 60 test -s /dev/cm17-host
+read -r vmap scope </dev/cm17-host
+case "$vmap" in y|n) ;; *) exit 1 ;; esac
+expect "$scope" stat -c %d:%i /sys/fs/cgroup
+reference=$(stat -c %d:%i /sys/fs/cgroup/system/memory.pressure)
+test -n "$reference"
+expect "$reference" stat -c %d:%i /proc/pressure/memory
+expect 0 id -u
+test -e /.dockerenv
+prop ro.product.name cloudmobile_x86_64
+prop ro.build.type userdebug
+prop ro.init.mnt_ns.count 1
+prop ro.zygote zygote64_32
+prop sys.boot_completed ''
+prop ro.crypto.type ''
+prop ro.crypto.state ''
+test ! -e /dev/kvm
+test ! -e /dev/dri
+test ! -e /sys/fs/bpf/netd_shared
+expect tmpfs stat -f -c %T /data
+expect 1000:1000:700 stat -c %u:%g:%a /data/misc/adb
+expect '' ls -A /data/misc/adb
+test ! -e /data/system/packages.list
+if pids=$(pidof adbd zygote zygote64); then exit 1; else test "$?" -eq 1; fi
+test -z "$pids"
+setprop persist.sys.usb.config none
+for buf in main system; do logcat -b "$buf" -G 4M; done
+
+phase=storage
+wait_for 20 prop init.svc.keystore2 running
+ks=$(pidof keystore2)
+wait_for 25 logged "$ks" 'Shared secret negotiation concluded successfully.'
+start_service gatekeeperd
+wait_for 15 grep -Fq 'caller add android.service.gatekeeper.IGateKeeperService uid=1000 ' /dev/cm17-binder-report
+setprop ctl.start cm17-early
+wait_for 25 prop keystore.module_hash.sent true
+wait_for 25 prop init.svc.cm17-early stopped
+prop keystore.boot_level 30
+mkdir -m 0710 /data/misc/odsign
+mkdir -m 0770 /data/misc/odsign/metrics
+chown 0:1000 /data/misc/odsign /data/misc/odsign/metrics
+phase=odsign
+setprop cm17.test.odsign start
+wait_for 40 test -d /dev/cm17-verification-finished
+wait_for 10 prop init.svc.odsign stopped
+prop keystore.boot_level 1000000000
+verification=$(getprop odsign.verification.success)
+echo "cm17-desktop odsign.verification.success=$verification"
+
+phase=art
+setprop ro.cm17.vmap_stack "$vmap"
+mkdir -m 0551 /data/vendor_ce
+setprop dalvik.vm.extra-opts '-XX:ParallelGCThreads=1 -Dkotlinx.coroutines.scheduler.core.pool.size=2'
+setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 2
+# r2 frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk
+setprop dalvik.vm.heapstartsize 8m
+setprop dalvik.vm.heapgrowthlimit 96m
+setprop dalvik.vm.heapsize 256m
+setprop dalvik.vm.heaptargetutilization 0.75
+setprop dalvik.vm.heapminfree 512k
+setprop dalvik.vm.heapmaxfree 8m
+setprop ro.zygote.disable_gl_preload true
+setprop cm17.test.art start
+wait_for 30 test -d /dev/cm17-classpath-ready
+grep -q '^export SYSTEMSERVERCLASSPATH /' /data/system/environ/classpath
+grep -q '^export BOOTCLASSPATH /' /data/system/environ/classpath
+for dir in /data/media /data/vendor_ce /data/system_ce/0 /data/misc_ce/0 /data/user/0 /data/data; do
+    test -d "$dir"
+    test ! -L "$dir"
+done
+data_id=$(stat -c %d:%i /data/data)
+test -n "$data_id"
+expect "$data_id" stat -c %d:%i /data/user/0
+setprop ro.cm17.blank_ce 1
+setprop sys.use_memfd true
+setprop ro.cm17.offline_system_server 1
+setprop ro.lmk.psi_window_size_ms 2000
+start_service lmkd
+setprop ro.hardware.egl angle
+setprop ro.hardware.vulkan pastel
+setprop debug.angle.feature_overrides_disabled supportsSurfacelessQueryExtension
+start_service cm17-audio android.hardware.audio.core.IConfig/default \
+    android.hardware.audio.core.IModule/default android.hardware.audio.effect.IFactory/default
+start_service vendor.graphics.allocator android.hardware.graphics.allocator.IAllocator/default
+setprop ro.vendor.hwcomposer.mode noop
+setprop ro.vendor.hwcomposer.display_finder_mode noop
+start_service vendor.hwcomposer-3 android.hardware.graphics.composer3.IComposer/default
+start_service surfaceflinger SurfaceFlinger SurfaceFlingerAIDL
+wait_for 20 prop init.svc.bootanim running
+
+mkdir -p /metadata/apex/sessions
+expect '' ls -A /metadata/apex/sessions
+start_service cm17-apex apexservice
+start_service system_suspend android.system.suspend.ISystemSuspend/default
+start_service installd installd
+start_service vendor.health-default android.hardware.health.IHealth/default
+start_service vendor.power-default android.hardware.power.IPower/default
+mkdir /mnt/expand
+start_service cm17-offline-dns
+wait_for 15 grep -Fq 'caller add dnsresolver uid=0 ' /dev/cm17-binder-report
+phase=mirrors
+sh /system/etc/cm17/app_mirrors.sh
+start_service zygote_secondary
+remember zygote 45
+secondary=$(cut -d: -f1 "$state/zygote")
+wait_for 45 logged "$secondary" 'Accepting command socket connections'
+start_service zygote
+remember zygote64 45
+primary=$(cut -d: -f1 "$state/zygote64")
+remember system_server 60
+server=$(cut -d: -f1 "$state/system_server")
+phase=system_server
+wait_for 85 owner display
+expect "$primary" awk '/^PPid:/{print $2}' /proc/"$server"/status
+expect '1000 1000' awk '/^Uid:/{print $2,$3}' /proc/"$server"/status
+expect "0::/system/uid_1000/pid_$server" cat /proc/"$server"/cgroup
+ticks=$(cut -d: -f2 "$state/system_server")
+expect "$server:$ticks" cat "$state/system_server"
+setprop ro.cm17.boot_server "$server:$primary:$ticks"
+wait_for 70 owner device_config
+prop sys.boot_completed ''
+cache max_cached_processes 1
+cache no_kill_cached_processes_post_boot_completed_duration_millis 0
+cache no_kill_cached_processes_until_boot_completed false
+wait_for 120 owner advanced_protection
+start_service audioserver media.audio_flinger media.audio_policy
+phase=launcher
+remember com.android.systemui 90
+remember com.android.launcher3 90
+for app in com.android.systemui com.android.launcher3; do
+    app_pid=$(cut -d: -f1 "$state/$app")
+    parent=$(awk '/^PPid:/{print $2}' "/proc/$app_pid/status")
+    test "$parent" = "$primary" || test "$parent" = "$secondary"
+done
+wait_for 90 prop sys.boot_completed 1
+wait_for 30 prop init.svc.bootanim stopped
+prop service.bootanim.exit 1
+expect "$server" pidof system_server
+owner activity
+now_cs() {
+    local time idle
+    read -r time idle </proc/uptime || return 1
+    case "$time" in *.[0-9][0-9]) ;; *) return 1 ;; esac
+    echo "${time%.*}${time#*.}"
+}
+phase=foreground
+setprop ctl.start cm17-welcome
+wait_for 45 prop cm17.desktop.focus launcher
+# The setting is scoped to user 0 on the disposable /data tmpfs.
+cmd settings --user 0 put system screen_off_timeout 1800000
+expect 1800000 cmd settings --user 0 get system screen_off_timeout
+cmd input keyevent KEYCODE_WAKEUP
+setprop cm17.desktop.wake sent
+end=$((SECONDS + 55))
+next=1
+until prop cm17.desktop.focus home; do
+    if [ "$next" -le 3 ] && prop cm17.desktop.focus "shade$next"; then
+        prop ro.cm17.blank_ce 1
+        expect "$server" pidof system_server
+        for app in com.android.systemui com.android.launcher3; do
+            app_pid=$(cut -d: -f1 "$state/$app")
+            expect "$app_pid" pidof "$app"
+        done
+        # UI state may have changed while the initial request was pending.
+        # Only consume a new system-UID observation made for this exact turn.
+        requested=$(now_cs)
+        setprop cm17.desktop.wake "check$next"
+        while :; do
+            test "$SECONDS" -lt "$end"
+            decision=$(getprop cm17.desktop.confirm)
+            case "$decision" in "no$next"|"yes$next:"*) break ;; esac
+            sleep .03
+        done
+        reply=skip
+        if [ "$decision" != "no$next" ]; then
+            issued=${decision#*:}
+            case "$issued" in ''|*[!0-9]*) exit 1 ;; esac
+            now=$(now_cs)
+            if [ "$issued" -ge "$requested" ] && [ "$issued" -le "$now" ] &&
+                    [ "$((now - issued))" -le 25 ] && [ "$((now - requested))" -le 200 ]; then
+                cmd input touchscreen swipe 360 1080 360 215 320
+                echo "cm17-desktop swipe $next"
+                reply=done
+            fi
+        fi
+        setprop cm17.desktop.wake "$reply$next"
+        next=$((next + 1))
+    fi
+    test "$SECONDS" -lt "$end"
+    sleep .3
+done
+touch "$state/ready"
+sh /system/etc/cm17/live.sh
+phase=ready
+echo 'cm17-desktop ready'
