@@ -187,7 +187,8 @@ constexpr bool AuditCaller(std::string_view name) {
         name == "biometric" || name == "auth" || name == "lock_settings") return true;
 #endif
 #ifdef CM17_NAS_OFFLINE
-    if (IsOfflineAudio(name) || name == "idmap" || name == "mapper/minigbm") return true;
+    if (IsOfflineAudio(name) || name == "idmap" || name == "mapper/minigbm" ||
+        name == "activity") return true;
 #endif
 #ifdef CM17_OFFLINE_DNS
     if (name == "dnsresolver") return true;

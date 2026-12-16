@@ -15,9 +15,13 @@ bool QueryBootGraphics(uid_t uid, pid_t pid, const std::string& name, bool apex)
 }
 
 namespace cm17 {
+inline constexpr std::string_view kLatinIme = "com.android.inputmethod.latin";
+inline constexpr char kBootAllocator[] =
+        "android.hardware.graphics.allocator.IAllocator/default";
+
 inline bool BootApp(std::string_view pkg) {
     return pkg == "com.android.systemui" || pkg == "com.android.permissioncontroller" ||
-           pkg == "com.android.launcher3" || pkg == "com.android.provision";
+           pkg == "com.android.launcher3" || pkg == "com.android.provision" || pkg == kLatinIme;
 }
 
 // r2 Settings.writePackageListToFile publishes a complete snapshot by rename.
@@ -77,13 +81,19 @@ inline std::string CurrentBootPackage(uid_t uid) {
 // Gralloc5 checks the allocator declaration, then libbinder loads the mapper
 // using its own declaration and APEX information. Neither query returns a handle.
 inline bool GraphicsMetadata(std::string_view pkg, std::string_view service, bool apex) {
-    if (pkg != "com.android.systemui" && pkg != "com.android.launcher3") return false;
-    return service == "mapper/minigbm" ||
-           (!apex && service == "android.hardware.graphics.allocator.IAllocator/default");
+    if (pkg != "com.android.systemui" && pkg != "com.android.launcher3" && pkg != kLatinIme) {
+        return false;
+    }
+    return service == "mapper/minigbm" || (!apex && service == kBootAllocator);
 }
 
 inline bool AppQuery(std::string_view pkg, std::string_view service) {
     if (!BootApp(pkg)) return false;
+    // r2 ActivityThread.attach, DisplayEventReceiver and the IME window's Gralloc5 path.
+    if (pkg == kLatinIme) {
+        return service == "activity" || service == "SurfaceFlingerAIDL" ||
+               service == "SurfaceFlinger" || service == kBootAllocator;
+    }
     if (service == "sensorservice") {
         return pkg == "com.android.systemui" || pkg == "com.android.launcher3";
     }
@@ -101,7 +111,7 @@ inline bool AppQuery(std::string_view pkg, std::string_view service) {
                       "permission_checker", "appops", "user", "content", "platform_compat",
                       "display", "window", "input", "input_method", "accessibility", "power",
                       "SurfaceFlinger", "SurfaceFlingerAIDL", "graphicsstats", "mapper/minigbm",
-                      "android.hardware.graphics.allocator.IAllocator/default"}) {
+                      kBootAllocator}) {
         if (service == name) return true;
     }
     // r2's first HOME handles setup in Provision before resolving Launcher3QuickStep.
