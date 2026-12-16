@@ -10,6 +10,12 @@ mkdir "$state"
 phase=preflight
 trap 'echo "cm17-desktop exit=$? phase=$phase line=$LINENO"' EXIT
 
+expect() {
+    local wanted=$1 actual
+    shift
+    actual=$("$@") || return 1
+    test "$actual" = "$wanted"
+}
 wait_for() {
     local end=$((SECONDS + $1))
     shift
@@ -68,9 +74,9 @@ remember() {
     echo "cm17-desktop identity $1 $pid:$ticks"
 }
 cache() {
-    test "$(cmd device_config get activity_manager "$1")" = null
+    expect null cmd device_config get activity_manager "$1"
     cmd device_config put activity_manager "$1" "$2"
-    test "$(cmd device_config get activity_manager "$1")" = "$2"
+    expect "$2" cmd device_config get activity_manager "$1"
 }
 
 # A read-only, per-instance file becomes non-empty only after the host matches
@@ -78,9 +84,11 @@ cache() {
 wait_for 60 test -s /dev/cm17-host
 read -r vmap scope </dev/cm17-host
 case "$vmap" in y|n) ;; *) exit 1 ;; esac
-test "$scope" = "$(stat -c %d:%i /sys/fs/cgroup)"
-test "$(stat -c %d:%i /proc/pressure/memory)" = "$(stat -c %d:%i /sys/fs/cgroup/system/memory.pressure)"
-test "$(id -u)" = 0
+expect "$scope" stat -c %d:%i /sys/fs/cgroup
+reference=$(stat -c %d:%i /sys/fs/cgroup/system/memory.pressure)
+test -n "$reference"
+expect "$reference" stat -c %d:%i /proc/pressure/memory
+expect 0 id -u
 test -e /.dockerenv
 prop ro.product.name cloudmobile_x86_64
 prop ro.build.type userdebug
@@ -92,11 +100,12 @@ prop ro.crypto.state ''
 test ! -e /dev/kvm
 test ! -e /dev/dri
 test ! -e /sys/fs/bpf/netd_shared
-test "$(stat -f -c %T /data)" = tmpfs
-test "$(stat -c %u:%g:%a /data/misc/adb)" = 1000:1000:700
-test -z "$(ls -A /data/misc/adb)"
+expect tmpfs stat -f -c %T /data
+expect 1000:1000:700 stat -c %u:%g:%a /data/misc/adb
+expect '' ls -A /data/misc/adb
 test ! -e /data/system/packages.list
-test -z "$(pidof adbd zygote zygote64 || :)"
+if pids=$(pidof adbd zygote zygote64); then exit 1; else test "$?" -eq 1; fi
+test -z "$pids"
 setprop persist.sys.usb.config none
 for buf in main system; do logcat -b "$buf" -G 4M; done
 
@@ -118,7 +127,8 @@ setprop cm17.test.odsign start
 wait_for 40 test -d /dev/cm17-verification-finished
 wait_for 10 prop init.svc.odsign stopped
 prop keystore.boot_level 1000000000
-echo "cm17-desktop odsign.verification.success=$(getprop odsign.verification.success)"
+verification=$(getprop odsign.verification.success)
+echo "cm17-desktop odsign.verification.success=$verification"
 
 phase=art
 setprop ro.cm17.vmap_stack "$vmap"
@@ -143,7 +153,7 @@ for dir in /data/media /data/vendor_ce /data/system_ce/0 /data/misc_ce/0 /data/u
 done
 data_id=$(stat -c %d:%i /data/data)
 test -n "$data_id"
-test "$data_id" = "$(stat -c %d:%i /data/user/0)"
+expect "$data_id" stat -c %d:%i /data/user/0
 setprop ro.cm17.blank_ce 1
 setprop sys.use_memfd true
 setprop ro.cm17.offline_system_server 1
@@ -162,7 +172,7 @@ start_service surfaceflinger SurfaceFlinger SurfaceFlingerAIDL
 wait_for 20 prop init.svc.bootanim running
 
 mkdir -p /metadata/apex/sessions
-test -z "$(ls -A /metadata/apex/sessions)"
+expect '' ls -A /metadata/apex/sessions
 start_service cm17-apex apexservice
 start_service system_suspend android.system.suspend.ISystemSuspend/default
 start_service installd installd
@@ -184,11 +194,11 @@ remember system_server 60
 server=$(cut -d: -f1 "$state/system_server")
 phase=system_server
 wait_for 85 owner display
-test "$(awk '/^PPid:/{print $2}' /proc/"$server"/status)" = "$primary"
-test "$(awk '/^Uid:/{print $2,$3}' /proc/"$server"/status)" = '1000 1000'
-test "$(cat /proc/"$server"/cgroup)" = "0::/system/uid_1000/pid_$server"
+expect "$primary" awk '/^PPid:/{print $2}' /proc/"$server"/status
+expect '1000 1000' awk '/^Uid:/{print $2,$3}' /proc/"$server"/status
+expect "0::/system/uid_1000/pid_$server" cat /proc/"$server"/cgroup
 ticks=$(cut -d: -f2 "$state/system_server")
-test "$(cat "$state/system_server")" = "$server:$ticks"
+expect "$server:$ticks" cat "$state/system_server"
 setprop ro.cm17.boot_server "$server:$primary:$ticks"
 wait_for 70 owner device_config
 prop sys.boot_completed ''
@@ -208,14 +218,14 @@ done
 wait_for 90 prop sys.boot_completed 1
 wait_for 30 prop init.svc.bootanim stopped
 prop service.bootanim.exit 1
-test "$(pidof system_server)" = "$server"
+expect "$server" pidof system_server
 owner activity
 phase=foreground
 setprop ctl.start cm17-welcome
 wait_for 45 prop cm17.desktop.focus launcher
 # The setting is scoped to user 0 on the disposable /data tmpfs.
 cmd settings --user 0 put system screen_off_timeout 1800000
-test "$(cmd settings --user 0 get system screen_off_timeout)" = 1800000
+expect 1800000 cmd settings --user 0 get system screen_off_timeout
 cmd input keyevent KEYCODE_WAKEUP
 setprop cm17.desktop.wake sent
 end=$((SECONDS + 55))
@@ -223,7 +233,7 @@ swipe=no
 until prop cm17.desktop.focus home; do
     if [ "$swipe" = no ] && prop cm17.desktop.focus shade; then
         prop ro.cm17.blank_ce 1
-        test "$(pidof system_server)" = "$server"
+        expect "$server" pidof system_server
         cmd input touchscreen swipe 360 1080 360 215 320
         swipe=yes
         echo 'cm17-desktop swipe'

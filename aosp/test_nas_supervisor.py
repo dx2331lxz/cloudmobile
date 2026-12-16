@@ -20,6 +20,8 @@ root= holder_root= sink=
 hostq=2400
 mkdir "$work"
 touch "$work/kmsg" "$work/stream" "$work/audit" volume
+echo 2400 > hostq
+stat() { echo 2:3; }
 docker() {
     case "$1" in
         wait) echo "$RESULT"; return 0 ;;
@@ -30,6 +32,16 @@ docker() {
                 *id=*) if [[ $FAIL == still-present ]]; then echo "$ct"; fi ;;
             esac ;;
         inspect)
+            if [[ $* == *State.Running* ]]; then
+                if [[ $* == *State.Health* ]]; then
+                    if [[ $FAIL == stopped ]]; then echo 'false 0 false healthy'
+                    else echo 'true 77 false healthy'; fi
+                    [[ $FAIL != query ]]
+                    return
+                fi
+                echo true
+                return 0
+            fi
             echo "$tag"
             if [[ $FAIL == inspect ]]; then return 1; fi ;;
         rm)
@@ -37,7 +49,8 @@ docker() {
             elif [[ $3 == "$hold" ]]; then name=holder
             else return 63; fi
             echo "$name" >> actions
-            if [[ $FAIL == "$name" ]]; then return 1; fi ;;
+            if [[ $FAIL == "$name" ]]; then return 1; fi
+            if [[ -d $name ]]; then mv "$name" "$name.removed"; fi ;;
         volume)
             case "$2" in
                 ls) if [[ -f volume ]]; then echo "$tag-binder"; fi ;;
@@ -51,20 +64,43 @@ docker() {
 
 
 class SupervisorTests(unittest.TestCase):
-    def simulate(self, fail="", status="0"):
+    def simulate(self, fail="", status="0", *, check=False):
         source = RUN.read_text()
-        cleanup = source[source.index("check_limits() {"):source.index("trap cleanup EXIT")]
-        cleanup = cleanup.replace("$(cat /proc/sys/net/unix/max_dgram_qlen)", "2400")
+        cleanup = source[source.index("expect() {"):source.index("here=$(")]
+        cleanup += source[source.index("check_limits() {"):source.index("trap cleanup EXIT")]
+        cleanup = cleanup.replace("/proc/sys/net/unix/max_dgram_qlen", "hostq")
         foreground = source[source.index('    docker wait "$ct"'):].rsplit("\nfi", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             calls = root / "actions"
             calls.touch()
+            if check:
+                foreground = """
+mode=--check
+checked=yes
+root=android
+holder_root=holder
+pid=77
+scope=2:3
+for dir in android holder; do
+    mkdir "$dir"
+    echo 4 > "$dir/pids.peak"
+    echo 8 > "$dir/pids.max"
+    echo 8192 > "$dir/memory.peak"
+    echo 'max 0' > "$dir/pids.events"
+    printf 'oom 0\noom_kill 0\n' > "$dir/memory.events"
+done
+if [[ $FAIL == vanished ]]; then mv android gone; fi
+exit 0
+"""
             script = STUB + cleanup + "\ntrap cleanup EXIT\n" + foreground
             result = subprocess.run(["/bin/bash", "-c", script], cwd=root, capture_output=True,
                                     env={"PATH": "/usr/bin:/bin", "FAIL": fail, "RESULT": status},
                                     text=True, timeout=5)
-            if fail:
+            if check:
+                self.assertEqual("PASS automatic desktop" in result.stdout, not fail, result.stderr)
+                self.assertFalse((root / "work/stream").exists())
+            elif fail:
                 self.assertIn("Cleanup incomplete", result.stderr)
                 for file in ("volume", "work/stream", "work/kmsg", "work/audit"):
                     self.assertTrue((root / file).exists(), file)
@@ -84,3 +120,49 @@ class SupervisorTests(unittest.TestCase):
             with self.subTest(status=status):
                 expected = int(status) if status.isdecimal() and int(status) < 256 else 1
                 self.assertEqual(self.simulate(status=status), (expected, ["android", "holder", "volume"]))
+
+    def test_health_must_still_hold_at_removal(self):
+        for failure in ("vanished", "stopped", "query", ""):
+            with self.subTest(failure=failure):
+                self.assertEqual(self.simulate(fail=failure, check=True),
+                                 (int(bool(failure)), ["android", "holder", "volume"]))
+
+    def test_cleanup_error_does_not_replace_android_failure(self):
+        self.assertEqual(self.simulate(fail="android", status="137"), (137, ["android"]))
+
+    def test_build_losing_create_reply_only_removes_matching_stopped_copy(self):
+        source = RUN.with_name("build.sh").read_text()
+        build = source[source.index("name=cm17-assemble-"):source.index("[[ $ct =~")]
+        build = build.replace("$(cat /proc/sys/kernel/random/uuid)", "sample")
+        stub = r"""
+set -eu
+runtime=fixture
+id=$(printf 'a%.0s' {1..64})
+docker() {
+    case "$1" in
+        create) exit 27 ;;
+        ps) echo "$id" ;;
+        inspect) echo "/cm17-assemble-sample $runtime $STATE desktop17-offline" ;;
+        rm) test "$3" = "$id" && touch removed ;;
+        *) return 65 ;;
+    esac
+}
+"""
+        for state in ("created", "running"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(["/bin/bash", "-c", stub + build, "test", "fixture"], cwd=tmp,
+                                        capture_output=True, text=True, timeout=4,
+                                        env={"PATH": "/usr/bin:/bin", "STATE": state})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((Path(tmp) / "removed").exists(), state == "created", result.stderr)
+
+    def test_failed_directory_or_property_query_never_matches(self):
+        for path in (RUN.with_name("boot.sh"), RUN.parents[1] / "diagnostic/nas/app_mirrors.sh"):
+            source = path.read_text()
+            start = source.index("expect() {")
+            helper = source[start:source.index("\n}", start) + 2]
+            for output in ("", "1", "cloudmobile_x86_64"):
+                with self.subTest(path=path, output=output):
+                    script = helper + '\nfailed() { echo "$1"; return 1; }\nexpect "$1" failed "$1"'
+                    result = subprocess.run(["/bin/sh", "-eu", "-c", script, "test", output], timeout=4)
+                    self.assertEqual(result.returncode, 1)

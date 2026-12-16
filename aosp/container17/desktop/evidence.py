@@ -42,7 +42,10 @@ def capture(raw: bytes) -> bytes:
     pixels = raw[len(HEADER):]
     # Ignore status/navigation bars. Focus and activity are checked separately.
     center = pixels[WIDTH * 4 * 100:-WIDTH * 4 * 100]
-    if center[3::4].count(255) != len(center) // 4 or max(len(set(center[i::4])) for i in range(3)) < 16:
+    channels = [center[i::4] for i in range(3)]
+    # Sparse noise and near-black gradients are not usable desktop evidence.
+    if (center[3::4].count(255) != len(center) // 4 or max(len(set(c)) for c in channels) < 16
+            or not any(sum(value >= 48 for value in c) >= len(c) // 100 for c in channels)):
         raise ValueError("Transparent, blank or nearly uniform desktop")
 
     def chunk(kind: bytes, data: bytes) -> bytes:

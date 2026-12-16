@@ -8,7 +8,8 @@ unset DOCKER_CONTEXT
     { echo 'Usage: bash bundle.sh IMAGE_ID NEW_DIRECTORY' >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd -P)
 image=$1
-[[ $(docker image inspect -f '{{.Id}} {{index .Config.Labels "cloudmobile.profile"}}' "$image") == "$image desktop17-offline" ]]
+profile=$(docker image inspect -f '{{.Id}} {{index .Config.Labels "cloudmobile.profile"}}' "$image")
+[[ $profile == "$image desktop17-offline" ]]
 mkdir -m 0700 -- "$2"
 cd -- "$2"
 mkdir -p container17/{desktop,diagnostic}

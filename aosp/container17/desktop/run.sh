@@ -4,6 +4,12 @@ set -Eeuo pipefail
 umask 077
 export LC_ALL=C DOCKER_HOST=unix:///var/run/docker.sock
 unset DOCKER_CONTEXT
+expect() {
+    local wanted=$1 actual
+    shift
+    actual=$("$@") || return 1
+    [[ $actual == "$wanted" ]]
+}
 here=$(cd "$(dirname "$0")" && pwd -P)
 diag=$here/../diagnostic
 image=${1:-}
@@ -11,8 +17,8 @@ mode=${2:---run}
 [[ $# -le 2 && $image =~ ^sha256:[0-9a-f]{64}$ && ( $mode == --run || $mode == --check ) ]] ||
     { echo "Usage: bash run.sh IMAGE_ID [--check]" >&2; exit 2; }
 [[ $(id -u) == 1000 && $(uname -m) == x86_64 && $(getconf PAGESIZE) == 4096 ]]
-[[ $(docker info -f '{{.CgroupDriver}} {{.CgroupVersion}}') == 'systemd 2' ]]
-[[ $(docker image inspect -f '{{.Id}} {{index .Config.Labels "cloudmobile.profile"}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image") == "$image desktop17-offline [\"/init\"] [\"second_stage\"]" ]]
+expect 'systemd 2' docker info -f '{{.CgroupDriver}} {{.CgroupVersion}}'
+expect "$image desktop17-offline [\"/init\"] [\"second_stage\"]" docker image inspect -f '{{.Id}} {{index .Config.Labels "cloudmobile.profile"}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image"
 [[ ! -e /sys/fs/selinux/enforce ]]
 if grep -qw selinuxfs /proc/filesystems; then exit 1; fi
 major=$(awk '$2=="binder"{print $1}' /proc/devices)
@@ -48,20 +54,32 @@ sink=
 root=
 holder_root=
 ready=no
+checked=no
 check_limits() {
     local dir=$1
-    [[ $(cat "$dir/memory.max") == "$2" && $(cat "$dir/pids.max") == "$3" ]]
+    expect "$2" cat "$dir/memory.max"
+    expect "$3" cat "$dir/pids.max"
     awk -v share="$4" 'NF==2 && $2>0 && 100*$1==share*$2 {ok=1} END{exit !ok}' "$dir/cpu.max"
-    [[ $(cat "$dir/cpuset.cpus.effective") == "$pair" ]]
+    expect "$pair" cat "$dir/cpuset.cpus.effective"
 }
 events() {
     local dir=$1 tasks memory limit
     tasks=$(cat "$dir/pids.peak") && memory=$(cat "$dir/memory.peak") && limit=$(cat "$dir/pids.max") || return 1
     echo "$2 peak tasks=$tasks memory=$memory"
     cat "$dir/pids.events" "$dir/memory.events" &&
-        [[ $tasks =~ ^[0-9]+$ && $limit =~ ^[0-9]+$ && $tasks -le $limit ]] &&
+        [[ $tasks =~ ^[1-9][0-9]*$ && $memory =~ ^[1-9][0-9]*$ && $limit =~ ^[0-9]+$ && $tasks -le $limit ]] &&
         grep -qx 'max 0' "$dir/pids.events" && grep -qx 'oom 0' "$dir/memory.events" &&
         grep -qx 'oom_kill 0' "$dir/memory.events"
+}
+final_snapshot() {
+    [[ $checked == yes && $ready == yes && -d $root && -d $holder_root ]] &&
+        expect "$scope" stat -Lc '%d:%i' "$root" &&
+        expect true docker inspect -f '{{.State.Running}}' "$hold" &&
+        expect "true $pid false healthy" docker inspect -f '{{.State.Running}} {{.State.Pid}} {{.State.OOMKilled}} {{.State.Health.Status}}' "$ct"
+}
+mark_failed() {
+    # Keep an existing failure (including the exit code from docker wait).
+    if [[ $status == 0 ]]; then status=1; fi
 }
 remove_instance() {
     local id=$1 name=$2 dir=$3 found owner
@@ -72,6 +90,10 @@ remove_instance() {
         [[ $id =~ ^[0-9a-f]{64}$ && $found == "$id" ]] || return 1
         owner=$(docker inspect -f '{{index .Config.Labels "cloudmobile.run"}}' "$id") || return 1
         [[ $owner == "$tag" ]] || return 1
+        if [[ $mode == --check && $name == "$tag" && $status == 0 ]] && ! final_snapshot; then
+            echo 'Missing final Android liveness or cgroup evidence' >&2
+            mark_failed
+        fi
         docker rm -fv "$id" >/dev/null || return 1
         found=$(docker ps -aq --no-trunc --filter "id=$id") || return 1
         [[ -z $found ]] || return 1
@@ -83,7 +105,8 @@ remove_instance() {
 }
 retain() {
     echo "Cleanup incomplete at $1. Retained dependencies for run=$tag directory=$work android=$ct holder=$hold reader=$sink" >&2
-    exit 1
+    mark_failed
+    exit "$status"
 }
 cleanup() {
     local status=$? x left volumes
@@ -91,15 +114,18 @@ cleanup() {
     trap '' HUP INT TERM
     set +e
     if [[ -n $root && -d $root ]]; then
-        events "$root" android || status=1
+        events "$root" android || mark_failed
         if [[ $mode == --check && $status != 0 ]]; then
             timeout 8 docker exec --user 0:0 "$ct" /system/bin/logcat -b main -b system -b crash -d \
                 -v threadtime >"$work/failure.log" 2>&1
         fi
+    elif [[ $mode == --check ]]; then
+        echo 'Android cgroup disappeared before cleanup' >&2
+        mark_failed
     fi
     # BinderFS must outlive Android. Never remove dependencies on an uncertain result.
     remove_instance "$ct" "$tag" "$root" || retain android
-    if [[ -n $holder_root ]]; then events "$holder_root" holder || status=1; fi
+    if [[ -n $holder_root ]]; then events "$holder_root" holder || mark_failed; fi
     remove_instance "$hold" "$tag-holder" "$holder_root" || retain holder
     left=$(docker ps -aq --filter "label=$label") || retain containers
     [[ -z $left ]] || retain containers
@@ -112,17 +138,17 @@ cleanup() {
     if [[ -n $sink ]]; then
         exec 8>&-
         for _ in {1..50}; do kill -0 "$sink" 2>/dev/null || break; sleep .1; done
-        if kill -0 "$sink" 2>/dev/null; then kill -TERM "$sink"; status=1; fi
-        wait "$sink" || status=1
+        if kill -0 "$sink" 2>/dev/null; then kill -TERM "$sink"; mark_failed; fi
+        wait "$sink" || mark_failed
     fi
-    [[ $(cat /proc/sys/net/unix/max_dgram_qlen) == "$hostq" ]] || status=1
-    rm -f -- "$work/stream" "$work/cpus" "$work/host" "$work/health" "$work/exit-status" || status=1
+    expect "$hostq" cat /proc/sys/net/unix/max_dgram_qlen || mark_failed
+    rm -f -- "$work/stream" "$work/cpus" "$work/host" "$work/health" "$work/exit-status" || mark_failed
     if [[ $mode == --run ]]; then
         rm -f -- "$work/kmsg" "$work/audit"
-        rmdir -- "$work" || status=1
+        rmdir -- "$work" || mark_failed
     fi
     echo "cleanup run=$tag status=$status containers=${left:-none} volumes=${volumes:-none}"
-    if [[ $mode == --check && $status == 0 && $ready == yes ]]; then echo 'PASS automatic desktop'; fi
+    if [[ $mode == --check && $status == 0 && $checked == yes ]]; then echo 'PASS automatic desktop'; fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -130,8 +156,8 @@ trap 'echo "failed line=$LINENO" >&2' ERR
 trap 'exit 129' HUP
 trap 'if [[ $mode == --run && $ready == yes ]]; then exit 0; else exit 130; fi' INT TERM
 
-[[ $(docker volume create --driver local --opt type=binder --opt device=binder --opt o=max=3 --label "$label" "$vol") == "$vol" ]]
-[[ $(docker volume inspect -f '{{index .Labels "cloudmobile.run"}} {{.Options.type}} {{.Options.o}}' "$vol") == "$tag binder max=3" ]]
+expect "$vol" docker volume create --driver local --opt type=binder --opt device=binder --opt o=max=3 --label "$label" "$vol"
+expect "$tag binder max=3" docker volume inspect -f '{{index .Labels "cloudmobile.run"}} {{.Options.type}} {{.Options.o}}' "$vol"
 mp=$(docker volume inspect -f '{{.Mountpoint}}' "$vol")
 [[ $mp == /*/volumes/"$vol"/_data ]]
 hold=$(docker create --pull never --network none --cap-drop ALL --security-opt no-new-privileges \
@@ -161,7 +187,7 @@ docker start "$hold" >/dev/null
 echo "holder=$hold"
 check_limits "$holder_root" 16777216 8 5
 for _ in {1..30}; do
-    [[ $(docker inspect -f '{{.State.Running}}' "$hold") == true ]] || { docker logs --tail 5 "$hold"; exit 1; }
+    expect true docker inspect -f '{{.State.Running}}' "$hold" || { docker logs --tail 5 "$hold"; exit 1; }
     report=$(docker logs "$hold" 2>&1)
     grep -qx cm17-binder-ready <<<"$report" && break
     sleep .2
@@ -183,8 +209,8 @@ echo "private binderfs ${pairs[*]}"
 mounts=()
 for path in apex system/app system/priv-app system_ext/app system_ext/priv-app product/app product/priv-app product/overlay system/framework; do
     name=$tag-${path//\//-}
-    [[ $(docker volume create --label "$label" "$name") == "$name" ]]
-    [[ $(docker volume inspect -f '{{index .Labels "cloudmobile.run"}} {{.Driver}}' "$name") == "$tag local" ]]
+    expect "$name" docker volume create --label "$label" "$name"
+    expect "$tag local" docker volume inspect -f '{{index .Labels "cloudmobile.run"}} {{.Driver}}' "$name"
     mounts+=(--mount "type=volume,src=$name,dst=/$path,readonly")
 done
 echo "$pair" >"$work/cpus"
@@ -204,7 +230,7 @@ ct=$(docker create "${profile[@]}" "${devices[@]}" "${mounts[@]}" --label "$labe
     --mount "type=bind,src=$work/audit,dst=/dev/cm17-binder-report" \
     --mount "type=bind,src=$work/host,dst=/dev/cm17-host,readonly" "$image")
 [[ $ct =~ ^[0-9a-f]{64}$ ]]
-[[ $(docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CgroupnsMode}} {{.Path}} {{.Args}}' "$ct") == 'false none true private /init [second_stage]' ]]
+expect 'false none true private /init [second_stage]' docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CgroupnsMode}} {{.Path}} {{.Args}}' "$ct"
 unit=docker-$ct.scope
 root=/sys/fs/cgroup/system.slice/$unit
 start=$SECONDS
@@ -214,7 +240,7 @@ inside() { timeout 12 docker exec --user 0:0 "$ct" "/system/bin/$@"; }
 system_user() { timeout 12 docker exec --user 1000:1003 "$ct" "/system/bin/$@"; }
 until manager=$(inside getprop servicemanager.ready 2>/dev/null) && [[ $manager == true ]]; do
     (( SECONDS-start < 40 ))
-    [[ $(docker inspect -f '{{.State.Running}}' "$ct") == true ]]
+    expect true docker inspect -f '{{.State.Running}}' "$ct"
     sleep .4
 done
 pid=$(docker inspect -f '{{.State.Pid}}' "$ct")
@@ -244,7 +270,8 @@ psi=$(stat -Lc '%d:%i' "$root/system/memory.pressure")
 for group in system apps; do
     [[ $(stat -Lc '%d:%i' "$root/$group") == "$(inside stat -Lc %d:%i /sys/fs/cgroup/"$group")" ]]
 done
-[[ $(docker inspect -f '{{.State.Pid}}' "$ct") == "$pid" && $(stat -Lc '%d:%i' "$root") == "$scope" ]]
+expect "$pid" docker inspect -f '{{.State.Pid}}' "$ct"
+expect "$scope" stat -Lc '%d:%i' "$root"
 echo "$vmap $scope" >"$work/host"
 echo 'Verified private mounts and resource limits'
 while ! grep -q '^cm17-desktop ready' "$work/kmsg"; do
@@ -257,12 +284,15 @@ while ! grep -q '^cm17-desktop ready' "$work/kmsg"; do
     sleep 1
 done
 desktop() {
-    [[ $(docker inspect -f '{{.State.Running}}' "$hold") == true ]]
+    local tasks
+    expect true docker inspect -f '{{.State.Running}}' "$hold"
     inside logcat -d -b system -b main -v threadtime -s ActivityManager:I Zygote:I '*:S' |
         python3 -B "$here/evidence.py" starts "$work/kmsg"
     inside sh /system/etc/cm17/live.sh
     system_user sh /system/etc/cm17/health.sh
-    echo "elapsed=$((SECONDS-start)) tasks=$(cat "$root/pids.current")"
+    tasks=$(cat "$root/pids.current")
+    [[ $tasks =~ ^[1-9][0-9]*$ ]]
+    echo "elapsed=$((SECONDS-start)) tasks=$tasks"
 }
 desktop
 ready=yes
@@ -275,12 +305,13 @@ if [[ $mode == --check ]]; then
         system_user screencap -d "$display" | python3 -B "$here/evidence.py" capture >"$work/$n.png"
         sha256sum "$work/$n.png"
     done
-    [[ $(docker inspect -f '{{.State.Health.Status}}' "$ct") == healthy ]]
+    expect healthy docker inspect -f '{{.State.Health.Status}}' "$ct"
     inside getprop >"$work/properties"
     # Match the locked r2 product build, independently of the live getprop values.
     python3 -B "$here/../../verify.py" container-properties "$work/properties" "$here/product.fingerprint"
     inside logcat -b main -b system -b crash -d -v threadtime >"$work/boot.log"
     desktop
+    checked=yes
 else
     docker wait "$ct" 8>&- >"$work/exit-status" &
     wait "$!"

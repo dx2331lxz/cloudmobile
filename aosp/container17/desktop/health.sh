@@ -1,6 +1,9 @@
 #!/system/bin/sh
 # Strict, read-only foreground snapshot. Run as Android system on the blank display.
 set -eu
+mode=${1:---home}
+test "$#" -le 1
+case "$mode" in --home|--launcher|--shade) ;; *) exit 2 ;; esac
 for pair in sys.boot_completed=1 init.svc.bootanim=stopped service.bootanim.exit=1; do
     value=$(getprop "${pair%=*}")
     test "$value" = "${pair#*=}"
@@ -17,14 +20,19 @@ single() {
 }
 users=$(dumpsys user)
 single "$users" 'Started users state: ' '\[0=RUNNING_UNLOCKED\]'
+windows=$(dumpsys window)
+single "$windows" 'mFocusedApp=' 'ActivityRecord\{[0-9a-f]+ u0 com\.android\.launcher3/\.uioverrides\.QuickstepLauncher t[0-9]+\}'
+if [ "$mode" = --launcher ]; then exit 0; fi
 power=$(dumpsys power)
 # r2 also prints an unindented numeric value for the display group.
 power=$(printf '%s\n' "$power" | sed '/^mWakefulness=1$/d')
 single "$power" 'mWakefulness=' 'Awake'
 trust=$(dumpsys trust)
 single "$trust" 'User "[^"]*" \(id=0, ' '[^)]*\) \(current\): .* deviceLocked=0,.*'
-windows=$(dumpsys window)
 single "$windows" 'screenState=' 'SCREEN_STATE_ON'
-single "$windows" 'mFocusedApp=' 'ActivityRecord\{[0-9a-f]+ u0 com\.android\.launcher3/\.uioverrides\.QuickstepLauncher t[0-9]+\}'
-single "$windows" 'mCurrentFocus=' 'Window\{[0-9a-f]+ u0 com\.android\.launcher3/com\.android\.launcher3\.uioverrides\.QuickstepLauncher\}'
+if [ "$mode" = --shade ]; then
+    single "$windows" 'mCurrentFocus=' 'Window\{[0-9a-f]+ u0 NotificationShade\}'
+else
+    single "$windows" 'mCurrentFocus=' 'Window\{[0-9a-f]+ u0 com\.android\.launcher3/com\.android\.launcher3\.uioverrides\.QuickstepLauncher\}'
+fi
 printf '%s\n' "$windows" | grep -E '^[[:space:]]*mCurrentFocus='

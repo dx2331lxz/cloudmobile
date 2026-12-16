@@ -40,7 +40,9 @@ class NasEvidenceTests(unittest.TestCase):
     def test_capture_rejects_blank_and_truncated_frames(self):
         black = b"\0\0\0\xff" * (720 * 1280)
         bars_only = b"\xff\xff\xff\xff" * (720 * 60) + black[720 * 60 * 4:]
-        for pixels in (b"", black, black[:-1], black + b"!", bytes(len(black)), bars_only):
+        specks = b"".join(bytes((i, 0, 0, 255)) for i in range(16))
+        dark = black[:500000] + specks + black[500000 + len(specks):]
+        for pixels in (b"", black, black[:-1], black + b"!", bytes(len(black)), bars_only, dark):
             with self.assertRaises(ValueError):
                 evidence.capture(evidence.HEADER + pixels)
 

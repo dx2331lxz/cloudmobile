@@ -21,16 +21,24 @@ class NasOfflineTests(unittest.TestCase):
     def test_installer_view_requires_empty_private_tmpfs(self):
         script = (DIAG / "nas/app_mirrors.sh").read_text()
         self.assertIn("mkdir /mnt/installer", script)
-        self.assertLess(script.index("test -z \"$(getprop init.svc.zygote)"), script.index("mkdir /mnt/installer"))
+        for key in ("init.svc.zygote", "init.svc.zygote_secondary", "sys.boot_completed"):
+            self.assertLess(script.index(f"expect '' getprop {key}\n"), script.index("mkdir /mnt/installer"))
         self.assertLess(script.index("test ! -L /mnt/installer"), script.index("mkdir /mnt/installer"))
         self.assertLess(script.index("test ! -e /mnt/installer"), script.index("mkdir /mnt/installer"))
         self.assertLess(script.index("mkdir /mnt/installer/0"), script.index("setprop ro.cm17.offline_app_labels"))
         self.assertNotIn("mkdir -p /mnt/installer", script)
-        check = script.split("awk '", 1)[1].split("' /proc/1/mountinfo", 1)[0]
+        checks = [part.split("' /proc/1/mountinfo", 1)[0] for part in script.split("awk '")[1:]]
+        check, = (part for part in checks if '"/mnt"' in part)
+        data_check, = (part for part in checks if '"/data"' in part)
         valid = "31 24 0:19 / /mnt rw,nosuid,nodev - tmpfs tmpfs rw\n"
-        def accepts(mounts):
-            return subprocess.run(["awk", check], input=mounts, text=True, check=False).returncode == 0
+        def accepts(mounts, program=check):
+            return subprocess.run(["awk", program], input=mounts, text=True, check=False).returncode == 0
         self.assertTrue(accepts(valid))
+        data = valid.replace("/mnt ", "/data ")
+        self.assertTrue(accepts(data, data_check))
+        for bad in ("", data * 2, data.replace("tmpfs", "ext4"), data.replace("rw,", "ro,"),
+                    data.replace("nosuid,", ""), data.replace(",nodev", ""), valid):
+            self.assertFalse(accepts(bad, data_check))
         for bad in ("", valid * 2, valid.replace("tmpfs", "ext4"), valid.replace(" / ", " /other "),
                     valid.replace("nosuid,", ""), valid.replace(",nodev", ""), valid.replace("rw,", "ro,"),
                     valid + valid.replace("/mnt ", "/mnt/installer ")):
