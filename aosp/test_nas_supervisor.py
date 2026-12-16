@@ -64,6 +64,41 @@ docker() {
 
 
 class SupervisorTests(unittest.TestCase):
+    def test_namespace_and_cgroup_queries_must_succeed(self):
+        source = RUN.read_text()
+        helpers = source[source.index("expect() {"):source.index("here=$(")]
+        probes = r"""
+readlink() {
+    if [[ $FAIL == shared ]]; then echo 'mnt:[12]'; else echo 'mnt:[11]'; fi
+    [[ $FAIL != host-link ]]
+}
+inside() {
+    if [[ $1 == readlink ]]; then echo 'mnt:[12]'; [[ $FAIL != inner-link ]]; return; fi
+    if [[ $FAIL != both-missing ]]; then echo 30:24; fi
+    [[ $FAIL != inner-stat && $FAIL != both-missing ]]
+}
+stat() {
+    case "$FAIL" in
+        empty) return 0 ;;
+        both-missing) return 1 ;;
+        malformed) echo bad ;;
+        wrong) echo 30:25 ;;
+        *) echo 30:24 ;;
+    esac
+    [[ $FAIL != host-stat ]]
+}
+private_namespace mnt
+group_id=$(file_id fixture)
+expect "$group_id" inside stat -Lc %d:%i fixture
+"""
+        for fail in ("", "shared", "host-link", "inner-link", "empty", "malformed", "host-stat",
+                     "inner-stat", "both-missing", "wrong"):
+            with self.subTest(fail=fail):
+                result = subprocess.run(["/bin/bash", "-eu", "-c", helpers + probes],
+                                        env={"PATH": "/usr/bin:/bin", "FAIL": fail},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, int(bool(fail)), result.stderr)
+
     def simulate(self, fail="", status="0", *, check=False):
         source = RUN.read_text()
         cleanup = source[source.index("expect() {"):source.index("here=$(")]

@@ -10,17 +10,32 @@ expect() {
     actual=$("$@") || return 1
     [[ $actual == "$wanted" ]]
 }
+file_id() {
+    local id
+    id=$(stat -Lc '%d:%i' "$1") || return 1
+    [[ $id =~ ^[0-9]+:[1-9][0-9]*$ ]] || return 1
+    printf '%s\n' "$id"
+}
+private_namespace() {
+    local ns=$1 inner outer
+    inner=$(inside readlink "/proc/self/ns/$ns") || return 1
+    outer=$(readlink "/proc/self/ns/$ns") || return 1
+    [[ $inner =~ ^$ns:\[[0-9]+\]$ && $outer =~ ^$ns:\[[0-9]+\]$ && $inner != "$outer" ]] || return 1
+    expect "$inner" inside readlink "/proc/1/ns/$ns"
+}
 here=$(cd "$(dirname "$0")" && pwd -P)
 diag=$here/../diagnostic
 image=${1:-}
 mode=${2:---run}
 [[ $# -le 2 && $image =~ ^sha256:[0-9a-f]{64}$ && ( $mode == --run || $mode == --check ) ]] ||
     { echo "Usage: bash run.sh IMAGE_ID [--check]" >&2; exit 2; }
-[[ $(id -u) == 1000 && $(uname -m) == x86_64 && $(getconf PAGESIZE) == 4096 ]]
+expect 1000 id -u
+expect x86_64 uname -m
+expect 4096 getconf PAGESIZE
 expect 'systemd 2' docker info -f '{{.CgroupDriver}} {{.CgroupVersion}}'
 expect "$image desktop17-offline [\"/init\"] [\"second_stage\"]" docker image inspect -f '{{.Id}} {{index .Config.Labels "cloudmobile.profile"}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image"
 [[ ! -e /sys/fs/selinux/enforce ]]
-if grep -qw selinuxfs /proc/filesystems; then exit 1; fi
+if grep -qw selinuxfs /proc/filesystems; then exit 1; else [[ $? == 1 ]]; fi
 major=$(awk '$2=="binder"{print $1}' /proc/devices)
 [[ $major =~ ^[0-9]+$ ]]
 vmap=$(python3 -B "$diag/nas_vmap.py")
@@ -45,7 +60,9 @@ hostq=$(cat /proc/sys/net/unix/max_dgram_qlen)
 tag=cm17-desk-$(cat /proc/sys/kernel/random/uuid)
 vol=$tag-binder
 label=cloudmobile.run=$tag
-[[ $PWD == "$(pwd -P)" && $PWD != *,* && $(stat -c %u:%a .) == 1000:700 ]]
+[[ $PWD != *,* ]]
+expect "$PWD" pwd -P
+expect 1000:700 stat -c %u:%a .
 work=$(mktemp -d "$PWD/$tag.XXXXXXXX")
 echo "run=$tag directory=$work"
 ct=
@@ -164,17 +181,21 @@ hold=$(docker create --pull never --network none --cap-drop ALL --security-opt n
     --read-only --no-healthcheck --cpuset-cpus "$pair" --cpus 0.05 --pids-limit 8 --memory 16m \
     --label "$label" --name "$tag-holder" \
     --mount "type=volume,src=$vol,dst=/binderfs,volume-nocopy" --entrypoint /system/bin/sh "$image" -ec '
-    test "$(cat /proc/sys/vm/mmap_rnd_bits)" = 32
-    test "$(cat /proc/sys/vm/mmap_rnd_compat_bits)" = 16
+    bits=$(cat /proc/sys/vm/mmap_rnd_bits)
+    compat=$(cat /proc/sys/vm/mmap_rnd_compat_bits)
+    test "$bits" = 32
+    test "$compat" = 16
     cd /binderfs
     grep -Eq " /binderfs .* - binder binder " /proc/self/mountinfo
     for n in binder hwbinder vndbinder binder-control; do
         test -c "$n"
         test ! -L "$n"
-        test "$(stat -c %a:%u:%g "$n")" = 600:0:0
+        owner=$(stat -c %a:%u:%g "$n")
+        test "$owner" = 600:0:0
     done
     chmod 0666 binder hwbinder vndbinder
-    test "$(stat -c %a binder-control)" = 600
+    mode=$(stat -c %a binder-control)
+    test "$mode" = 600
     for n in binder hwbinder vndbinder; do
         dev=$(stat -c %t:%T:%a:%u:%g "$n")
         echo "cm17-device $n $dev"
@@ -204,7 +225,8 @@ for n in binder hwbinder vndbinder; do
     pairs+=("$major:$minor")
     devices+=(--mount "type=bind,src=$mp/$n,dst=/dev/$n,readonly" --device-cgroup-rule "c $major:$minor rw")
 done
-[[ $(printf '%s\n' "${pairs[@]}" | sort -u | wc -l) == 3 ]]
+count=$(printf '%s\n' "${pairs[@]}" | sort -u | wc -l)
+[[ $count == 3 ]]
 echo "private binderfs ${pairs[*]}"
 mounts=()
 for path in apex system/app system/priv-app system_ext/app system_ext/priv-app product/app product/priv-app product/overlay system/framework; do
@@ -244,18 +266,20 @@ until manager=$(inside getprop servicemanager.ready 2>/dev/null) && [[ $manager 
     sleep .4
 done
 pid=$(docker inspect -f '{{.State.Pid}}' "$ct")
-[[ $(systemctl show -p Delegate --value "$unit") == yes && $(cat "/proc/$pid/cgroup") == "0::/system.slice/$unit" ]]
+[[ $pid =~ ^[1-9][0-9]*$ ]]
+expect yes systemctl show -p Delegate --value "$unit"
+expect "0::/system.slice/$unit" cat "/proc/$pid/cgroup"
 check_limits "$root" 1056964608 504 195
 grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$pid/status"
 grep -Eq '^NoNewPrivs:[[:space:]]+1$' "/proc/$pid/status"
-for ns in mnt net cgroup; do
-    inner=$(inside readlink "/proc/self/ns/$ns")
-    [[ $inner == "$ns:["*"]" && $inner != "$(readlink /proc/self/ns/"$ns")" && $inner == "$(inside readlink "/proc/1/ns/$ns")" ]]
-done
-[[ $(inside cat /proc/sys/net/unix/max_dgram_qlen) == 2400 ]]
-[[ $(inside cat /proc/1/cgroup) == '0::/' && ! -e $root/system && ! -e $root/apps ]]
-scope=$(stat -Lc '%d:%i' "$root")
-[[ $scope != "$(stat -Lc '%d:%i' /sys/fs/cgroup)" && $scope == "$(inside stat -Lc %d:%i /sys/fs/cgroup)" ]]
+for ns in mnt net cgroup; do private_namespace "$ns"; done
+expect 2400 inside cat /proc/sys/net/unix/max_dgram_qlen
+expect '0::/' inside cat /proc/1/cgroup
+[[ ! -e $root/system && ! -e $root/apps ]]
+scope=$(file_id "$root")
+host_scope=$(file_id /sys/fs/cgroup)
+[[ $scope != "$host_scope" ]]
+expect "$scope" inside stat -Lc %d:%i /sys/fs/cgroup
 inside cat /proc/1/mountinfo | awk '
     $5 == "/sys/fs/cgroup" && $6 ~ /^ro,/ && / - cgroup2 / && /,nsdelegate(,|$)/ { cg++ }
     $5 == "/sys" && $6 ~ /^ro,/ && / - sysfs / { sys++ }
@@ -264,11 +288,14 @@ inside cat /proc/1/mountinfo | awk '
     $5 ~ /^\/data\// || $5 ~ /^\/sys\/power(\/|$)/ || / shared:/ { bad=1 }
     END {exit !(cg==1 && sys==1 && apex==1 && data==1 && !bad)}'
 inside cm17-scope "$scope"
-psi=$(stat -Lc '%d:%i' "$root/system/memory.pressure")
-[[ $psi != "$(stat -Lc '%d:%i' /proc/pressure/memory)" && $psi != "$(stat -Lc '%d:%i' "$root/memory.pressure")" ]]
-[[ $psi == "$(inside stat -Lc %d:%i /proc/pressure/memory)" ]]
+psi=$(file_id "$root/system/memory.pressure")
+host_psi=$(file_id /proc/pressure/memory)
+parent_psi=$(file_id "$root/memory.pressure")
+[[ $psi != "$host_psi" && $psi != "$parent_psi" ]]
+expect "$psi" inside stat -Lc %d:%i /proc/pressure/memory
 for group in system apps; do
-    [[ $(stat -Lc '%d:%i' "$root/$group") == "$(inside stat -Lc %d:%i /sys/fs/cgroup/"$group")" ]]
+    group_id=$(file_id "$root/$group")
+    expect "$group_id" inside stat -Lc %d:%i /sys/fs/cgroup/"$group"
 done
 expect "$pid" docker inspect -f '{{.State.Pid}}' "$ct"
 expect "$scope" stat -Lc '%d:%i' "$root"
