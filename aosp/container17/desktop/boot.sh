@@ -220,6 +220,12 @@ wait_for 30 prop init.svc.bootanim stopped
 prop service.bootanim.exit 1
 expect "$server" pidof system_server
 owner activity
+now_cs() {
+    local time idle
+    read -r time idle </proc/uptime || return 1
+    case "$time" in *.[0-9][0-9]) ;; *) return 1 ;; esac
+    echo "${time%.*}${time#*.}"
+}
 phase=foreground
 setprop ctl.start cm17-welcome
 wait_for 45 prop cm17.desktop.focus launcher
@@ -238,9 +244,29 @@ until prop cm17.desktop.focus home; do
             app_pid=$(cut -d: -f1 "$state/$app")
             expect "$app_pid" pidof "$app"
         done
-        cmd input touchscreen swipe 360 1080 360 215 320
-        echo "cm17-desktop swipe $next"
-        setprop cm17.desktop.wake "done$next"
+        # UI state may have changed while the initial request was pending.
+        # Only consume a new system-UID observation made for this exact turn.
+        requested=$(now_cs)
+        setprop cm17.desktop.wake "check$next"
+        while :; do
+            test "$SECONDS" -lt "$end"
+            decision=$(getprop cm17.desktop.confirm)
+            case "$decision" in "no$next"|"yes$next:"*) break ;; esac
+            sleep .03
+        done
+        reply=skip
+        if [ "$decision" != "no$next" ]; then
+            issued=${decision#*:}
+            case "$issued" in ''|*[!0-9]*) exit 1 ;; esac
+            now=$(now_cs)
+            if [ "$issued" -ge "$requested" ] && [ "$issued" -le "$now" ] &&
+                    [ "$((now - issued))" -le 25 ] && [ "$((now - requested))" -le 200 ]; then
+                cmd input touchscreen swipe 360 1080 360 215 320
+                echo "cm17-desktop swipe $next"
+                reply=done
+            fi
+        fi
+        setprop cm17.desktop.wake "$reply$next"
         next=$((next + 1))
     fi
     test "$SECONDS" -lt "$end"

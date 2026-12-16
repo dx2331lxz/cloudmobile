@@ -20,15 +20,18 @@ single() {
 }
 users=$(dumpsys user)
 single "$users" 'Started users state: ' '\[0=RUNNING_UNLOCKED\]'
+if [ "$mode" != --launcher ]; then
+    power=$(dumpsys power)
+    # r2 also prints an unindented numeric value for the display group.
+    power=$(printf '%s\n' "$power" | sed '/^mWakefulness=1$/d')
+    single "$power" 'mWakefulness=' 'Awake'
+    trust=$(dumpsys trust)
+    single "$trust" 'User "[^"]*" \(id=0, ' '[^)]*\) \(current\): .* deviceLocked=0,.*'
+fi
+# Sample the application and focused window together as the last Android query.
 windows=$(dumpsys window)
 single "$windows" 'mFocusedApp=' 'ActivityRecord\{[0-9a-f]+ u0 com\.android\.launcher3/\.uioverrides\.QuickstepLauncher t[0-9]+\}'
 if [ "$mode" = --launcher ]; then exit 0; fi
-power=$(dumpsys power)
-# r2 also prints an unindented numeric value for the display group.
-power=$(printf '%s\n' "$power" | sed '/^mWakefulness=1$/d')
-single "$power" 'mWakefulness=' 'Awake'
-trust=$(dumpsys trust)
-single "$trust" 'User "[^"]*" \(id=0, ' '[^)]*\) \(current\): .* deviceLocked=0,.*'
 single "$windows" 'screenState=' 'SCREEN_STATE_ON'
 if [ "$mode" = --shade ]; then
     single "$windows" 'mCurrentFocus=' 'Window\{[0-9a-f]+ u0 NotificationShade\}'

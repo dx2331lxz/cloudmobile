@@ -17,7 +17,7 @@ bash "$desktop/run.sh" "$image"
 - 启动器绑定本地 Docker socket。要求 cgroup v2、systemd 委派、独立 BinderFS 的三个初始设备、4 KiB 页面、无 SELinux、可读取同版内核 VMAP_STACK 配置，以及两个相邻且分属不同物理核的逻辑 CPU。两个容器共用同一对 CPU。Android 限 1.95 核、1008 MiB、504 个任务，BinderFS 工具副本限 0.05 核、16 MiB、8 个任务。合计限 2 核、1 GiB、512 个任务。数据 tmpfs 为 128 MiB。
 - 保留[原分阶段环境](../diagnostic/nas/README.md#运行边界与回退)的 SYS_ADMIN、BLOCK_SUSPEND、容器级 AppArmor 例外及 nice 限额。根文件系统只读，采用默认 seccomp，启用 no-new-privileges。无宿主图形设备、ADB 端口、KVM、宿主日志设备和外部网络。该环境不适合不可信应用或多租户。
 - 每次由同一镜像的工具副本保持 BinderFS。Android 只得到本次三个设备。应用、框架和 APEX 的只读卷通过 Docker 从镜像填充。宿主核对私有挂载、资源、子组和压力文件的身份后，写入本次只读挂载的启动参数。命名空间链接、设备号与 inode 查询须成功且返回有效值，读取失败时不交付启动参数。脚本无需 AOSP 源码或外部 Android 二进制。
-- PID 1 通过 [desktop.rc](desktop.rc) 和 [boot.sh](boot.sh) 启动各服务。启动器不写入开机完成或退出动画标志。[welcome.sh](welcome.sh) 仅在新实例的用户 0 解锁、Launcher3 为前台应用、屏幕亮起、系统报告设备未锁定且通知栏占据焦点时请求上滑。启动期间最多三次，每次都等待上一次确认，给界面两秒响应并重新核对全部条件。取得桌面后不再注入输入。临时用户的屏幕超时设为 30 分钟，未改凭据策略。
+- PID 1 通过 [desktop.rc](desktop.rc) 和 [boot.sh](boot.sh) 启动各服务。启动器不写入开机完成或退出动画标志。[welcome.sh](welcome.sh) 仅在新实例的用户 0 解锁、Launcher3 为前台应用、屏幕亮起、系统报告设备未锁定且通知栏占据焦点时请求上滑。启动期间最多三次，每次都等待上一次回执，给界面两秒响应并重新核对条件。执行方收到请求后先核对原进程，再由系统用户复查前台和窗口，超过 2 秒仍未确认或确认后超过 250 毫秒才收到结果时跳过。采样与输入之间仍有短暂间隔。确认进入桌面后不再注入输入。临时用户的屏幕超时设为 30 分钟，未改凭据策略。
 - [health.sh](health.sh) 同时核对用户 0 已解锁、设备未锁定、唤醒状态、屏幕状态、前台应用与窗口焦点。[启动证据检查](evidence.py) 对照 init、Zygote 与 ActivityManager 的唯一启动记录。Docker 后续通过 [live.sh](live.sh) 核对五个原进程的 PID 和启动时刻、资源事件、开机与动画。正常休眠和切换应用不会触发自动输入。网络服务就绪、签名验证、文字输入和应用兼容性不在这项检查内。
 
 ## 冷启动验收与恢复
