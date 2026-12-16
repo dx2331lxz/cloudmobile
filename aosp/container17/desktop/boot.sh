@@ -21,10 +21,26 @@ wait_for() {
         sleep .4
     done
 }
-prop() { test "$(getprop "$1")" = "$2"; }
-registered() { test "$(service check "$1")" = "Service $1: found"; }
-owner() { test "$(dumpsys --pid "$1" 2>/dev/null)" = "$server"; }
-logged() { logcat -d -b system -b main --pid="$1" '*:V' | grep -Fq "$2"; }
+prop() {
+    local value
+    value=$(getprop "$1") || return 1
+    test "$value" = "$2"
+}
+registered() {
+    local value
+    value=$(service check "$1") || return 1
+    test "$value" = "Service $1: found"
+}
+owner() {
+    local value
+    value=$(dumpsys --pid "$1" 2>/dev/null) || return 1
+    test "$value" = "$server"
+}
+logged() {
+    local lines
+    lines=$(logcat -d -b system -b main --pid="$1" '*:V') || return 1
+    printf '%s\n' "$lines" | grep -Fq "$2"
+}
 start_service() {
     phase=$1
     echo "cm17-desktop start $1"
@@ -34,11 +50,20 @@ start_service() {
     for iface in "$@"; do wait_for 25 registered "$iface"; done
 }
 remember() {
-    local pid ticks
-    pid=$(pidof "$1")
+    local pid ticks again check end=$((SECONDS + $2))
+    # A failed lookup with no match is the only retryable outcome. Never rebase
+    # the identity on a second successful lookup after a restart.
+    until pid=$(pidof "$1"); do
+        test "$?" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
+        sleep .4
+    done
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
     ticks=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
-    test -n "$ticks"
+    case "$ticks" in ''|*[!0-9]*) exit 1 ;; esac
+    again=$(pidof "$1")
+    test "$again" = "$pid"
+    check=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
+    test "$check" = "$ticks"
     echo "$pid:$ticks" >"$state/$1"
     echo "cm17-desktop identity $1 $pid:$ticks"
 }
@@ -149,16 +174,14 @@ wait_for 15 grep -Fq 'caller add dnsresolver uid=0 ' /dev/cm17-binder-report
 phase=mirrors
 sh /system/etc/cm17/app_mirrors.sh
 start_service zygote_secondary
-wait_for 45 pidof zygote
-remember zygote
-wait_for 45 logged "$(pidof zygote)" 'Accepting command socket connections'
+remember zygote 45
+secondary=$(cut -d: -f1 "$state/zygote")
+wait_for 45 logged "$secondary" 'Accepting command socket connections'
 start_service zygote
-wait_for 45 pidof zygote64
-remember zygote64
-primary=$(pidof zygote64)
-wait_for 60 pidof system_server
-remember system_server
-server=$(pidof system_server)
+remember zygote64 45
+primary=$(cut -d: -f1 "$state/zygote64")
+remember system_server 60
+server=$(cut -d: -f1 "$state/system_server")
 phase=system_server
 wait_for 85 owner display
 test "$(awk '/^PPid:/{print $2}' /proc/"$server"/status)" = "$primary"
@@ -175,10 +198,13 @@ cache no_kill_cached_processes_until_boot_completed false
 wait_for 120 owner advanced_protection
 start_service audioserver media.audio_flinger media.audio_policy
 phase=launcher
-wait_for 90 pidof com.android.systemui
-remember com.android.systemui
-wait_for 90 pidof com.android.launcher3
-remember com.android.launcher3
+remember com.android.systemui 90
+remember com.android.launcher3 90
+for app in com.android.systemui com.android.launcher3; do
+    app_pid=$(cut -d: -f1 "$state/$app")
+    parent=$(awk '/^PPid:/{print $2}' "/proc/$app_pid/status")
+    test "$parent" = "$primary" || test "$parent" = "$secondary"
+done
 wait_for 90 prop sys.boot_completed 1
 wait_for 30 prop init.svc.bootanim stopped
 prop service.bootanim.exit 1

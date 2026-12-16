@@ -13,7 +13,7 @@ mkdir -m 0700 -- "$2"
 cd -- "$2"
 mkdir -p container17/{desktop,diagnostic}
 cp "$here/../../verify.py" .
-cp "$here/run.sh" "$here/product.fingerprint" container17/desktop/
+cp "$here/run.sh" "$here/evidence.py" "$here/product.fingerprint" container17/desktop/
 cp "$here/../diagnostic/"{nas_profile,nas_vmap}.py container17/diagnostic/
 echo "$image" >image.id
 docker image save "$image" | gzip -1 >android17-desktop.tar.gz.partial

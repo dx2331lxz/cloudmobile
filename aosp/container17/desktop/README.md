@@ -14,11 +14,11 @@ bash "$desktop/run.sh" "$image"
 
 保持前台运行。出现 `Desktop ready` 时，启动器已读取真实桌面焦点。用 Ctrl+C 或在另一终端执行启动器输出的 `docker stop` 命令。不要单独重启已停止的容器。再次运行同一命令可得到全新实例。
 
-- 启动器绑定本地 Docker socket。要求 cgroup v2、systemd 委派、独立 BinderFS 的三个初始设备、4 KiB 页面、无 SELinux、可读取同版内核 VMAP_STACK 配置，以及两个相邻且分属不同物理核的逻辑 CPU。CPU 时间限 2 核、内存 1 GiB、任务数 512，数据 tmpfs 为 128 MiB。
+- 启动器绑定本地 Docker socket。要求 cgroup v2、systemd 委派、独立 BinderFS 的三个初始设备、4 KiB 页面、无 SELinux、可读取同版内核 VMAP_STACK 配置，以及两个相邻且分属不同物理核的逻辑 CPU。两个容器共用同一对 CPU。Android 限 1.95 核、1008 MiB、504 个任务，BinderFS 工具副本限 0.05 核、16 MiB、8 个任务。合计限 2 核、1 GiB、512 个任务。数据 tmpfs 为 128 MiB。
 - 保留[原分阶段环境](../diagnostic/nas/README.md#运行边界与回退)的 SYS_ADMIN、BLOCK_SUSPEND、容器级 AppArmor 例外及 nice 限额。根文件系统只读，采用默认 seccomp，启用 no-new-privileges。无宿主图形设备、ADB 端口、KVM、宿主日志设备和外部网络。该环境不适合不可信应用或多租户。
 - 每次由同一镜像的工具副本保持 BinderFS。Android 只得到本次三个设备。应用、框架和 APEX 的只读卷通过 Docker 从镜像填充。宿主核对私有挂载、资源、子组和压力文件的身份后，写入本次只读挂载的启动参数。脚本无需 AOSP 源码或外部 Android 二进制。
 - PID 1 通过 [desktop.rc](desktop.rc) 和 [boot.sh](boot.sh) 启动各服务。启动器不写入开机完成或退出动画标志。[welcome.sh](welcome.sh) 仅在新实例的用户 0 解锁、Launcher3 为前台应用、屏幕亮起、系统报告设备未锁定且通知栏占据焦点时请求一次上滑。临时用户的屏幕超时设为 30 分钟，未改凭据策略。
-- [health.sh](health.sh) 严格校验桌面。Docker 后续通过 [live.sh](live.sh) 核对五个原进程的 PID 和启动时刻、资源事件、开机与动画。正常休眠和切换应用不会触发自动输入。网络服务就绪、签名验证、文字输入和应用兼容性不在这项检查内。
+- [health.sh](health.sh) 同时核对用户 0 已解锁、设备未锁定、唤醒状态、屏幕状态、前台应用与窗口焦点。[启动证据检查](evidence.py) 对照 init、Zygote 与 ActivityManager 的唯一启动记录。Docker 后续通过 [live.sh](live.sh) 核对五个原进程的 PID 和启动时刻、资源事件、开机与动画。正常休眠和切换应用不会触发自动输入。网络服务就绪、签名验证、文字输入和应用兼容性不在这项检查内。
 
 ## 冷启动验收与恢复
 
@@ -26,9 +26,9 @@ bash "$desktop/run.sh" "$image"
 bash "$desktop/run.sh" "$image" --check
 ```
 
-检查模式在自动进入桌面后继续观察 150 秒，两次截屏，核对 Docker 健康状态后回收。日志、属性和截图仅留在当前私有工作目录，不能提交到 Git。复核 [实验记录](../../../docs/container17/progress.md#nas-离线集成镜像) 和 [已知限制](../../../docs/container17/blockers.md)。
+检查模式在自动进入桌面后继续观察 150 秒，两次截屏，核对 Docker 健康状态后回收。两次均检查 720×1280 原始帧的格式、长度、中央区域不透明且存在颜色变化，原样无损封装为 PNG。该检查能排除黑屏，桌面身份由窗口和进程判据确定。日志、属性和截图仅留在当前私有工作目录，不能提交到 Git。复核 [实验记录](../../../docs/container17/progress.md#nas-离线集成镜像) 和 [已知限制](../../../docs/container17/blockers.md)。
 
-若宿主中断导致启动器无法清理，按照记录的完整 `run=` 值筛选 `cloudmobile.run` 标签，核对容器、挂载和卷的归属。只回收本轮 Android 副本、持有 BinderFS 的工具副本和对应临时卷，确认私有 cgroup 和管道已释放。保留旧镜像。回退时使用旧版镜像和配套脚本重新建立测试实例。
+普通模式传播容器异常退出状态。若宿主中断或删除状态不明，启动器会尽量保留依赖及工作目录，按输出的完整 `run=` 值筛选 `cloudmobile.run` 标签，核对容器、挂载和卷的归属。先回收本轮 Android 副本，确认容器和私有 cgroup 已消失后再回收持有 BinderFS 的工具副本，最后清理本次临时卷及管道，核对读取进程已退出。保留旧镜像。回退时使用旧版镜像和配套脚本重新建立测试实例。
 
 ## 复建镜像
 
@@ -40,6 +40,8 @@ bash "$desktop/run.sh" "$image" --check
 
 ```bash
 python3 -B "$desktop/assemble.py" "$inputs" runtime.tar
+export DOCKER_HOST=unix:///var/run/docker.sock
+unset DOCKER_CONTEXT
 runtime=$(docker import --platform linux/amd64 --change 'ENTRYPOINT ["/init"]' \
     --change 'CMD ["second_stage"]' --change 'ENV PATH=/system/bin' runtime.tar)
 image=$(bash "$desktop/build.sh" "$runtime")

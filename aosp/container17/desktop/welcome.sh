@@ -22,7 +22,7 @@ until launcher; do
     sleep 1
 done
 setprop cm17.desktop.focus launcher
-until [ "$(getprop cm17.desktop.wake)" = sent ]; do
+until wake=$(getprop cm17.desktop.wake) && [ "$wake" = sent ]; do
     test "$SECONDS" -lt "$end"
     sleep .5
 done

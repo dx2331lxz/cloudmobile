@@ -9,9 +9,22 @@ for name in zygote zygote64 system_server com.android.systemui com.android.launc
     pid=$(pidof "$name")
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
 done
+single() {
+    local lines
+    lines=$(printf '%s\n' "$1" | grep -E "^[[:space:]]*$2") || return 1
+    test "$(printf '%s\n' "$lines" | wc -l)" -eq 1 || return 1
+    printf '%s\n' "$lines" | grep -Eq "^[[:space:]]*$2$3$"
+}
 users=$(dumpsys user)
-printf '%s\n' "$users" | grep -Eq '^[[:space:]]*Started users state: \[0=RUNNING_UNLOCKED\]$'
+single "$users" 'Started users state: ' '\[0=RUNNING_UNLOCKED\]'
+power=$(dumpsys power)
+# r2 also prints an unindented numeric value for the display group.
+power=$(printf '%s\n' "$power" | sed '/^mWakefulness=1$/d')
+single "$power" 'mWakefulness=' 'Awake'
+trust=$(dumpsys trust)
+single "$trust" 'User "[^"]*" \(id=0, ' '[^)]*\) \(current\): .* deviceLocked=0,.*'
 windows=$(dumpsys window)
-focus=$(printf '%s\n' "$windows" | grep -E '^[[:space:]]*mCurrentFocus=')
-test "$(printf '%s\n' "$focus" | wc -l)" -eq 1
-printf '%s\n' "$focus" | grep -E '^[[:space:]]*mCurrentFocus=Window\{[0-9a-f]+ u0 com\.android\.launcher3/com\.android\.launcher3\.uioverrides\.QuickstepLauncher\}$'
+single "$windows" 'screenState=' 'SCREEN_STATE_ON'
+single "$windows" 'mFocusedApp=' 'ActivityRecord\{[0-9a-f]+ u0 com\.android\.launcher3/\.uioverrides\.QuickstepLauncher t[0-9]+\}'
+single "$windows" 'mCurrentFocus=' 'Window\{[0-9a-f]+ u0 com\.android\.launcher3/com\.android\.launcher3\.uioverrides\.QuickstepLauncher\}'
+printf '%s\n' "$windows" | grep -E '^[[:space:]]*mCurrentFocus='

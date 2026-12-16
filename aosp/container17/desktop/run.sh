@@ -33,7 +33,7 @@ else:
     raise SystemExit("Two adjacent CPUs on distinct cores required")
 PY
 )
-args=$(python3 -B "$diag/nas_profile.py" "$pair")
+args=$(python3 -B "$diag/nas_profile.py" --desktop "$pair")
 mapfile -t profile <<<"$args"
 hostq=$(cat /proc/sys/net/unix/max_dgram_qlen)
 tag=cm17-desk-$(cat /proc/sys/kernel/random/uuid)
@@ -46,50 +46,83 @@ ct=
 hold=
 sink=
 root=
+holder_root=
 ready=no
+check_limits() {
+    local dir=$1
+    [[ $(cat "$dir/memory.max") == "$2" && $(cat "$dir/pids.max") == "$3" ]]
+    awk -v share="$4" 'NF==2 && $2>0 && 100*$1==share*$2 {ok=1} END{exit !ok}' "$dir/cpu.max"
+    [[ $(cat "$dir/cpuset.cpus.effective") == "$pair" ]]
+}
+events() {
+    local dir=$1 tasks memory limit
+    tasks=$(cat "$dir/pids.peak") && memory=$(cat "$dir/memory.peak") && limit=$(cat "$dir/pids.max") || return 1
+    echo "$2 peak tasks=$tasks memory=$memory"
+    cat "$dir/pids.events" "$dir/memory.events" &&
+        [[ $tasks =~ ^[0-9]+$ && $limit =~ ^[0-9]+$ && $tasks -le $limit ]] &&
+        grep -qx 'max 0' "$dir/pids.events" && grep -qx 'oom 0' "$dir/memory.events" &&
+        grep -qx 'oom_kill 0' "$dir/memory.events"
+}
+remove_instance() {
+    local id=$1 name=$2 dir=$3 found owner
+    # Account for an interrupted create whose ID was not returned to the caller.
+    found=$(docker ps -aq --no-trunc --filter "name=^/$name$") || return 1
+    if [[ -z $id ]]; then id=$found; fi
+    if [[ -n $id ]]; then
+        [[ $id =~ ^[0-9a-f]{64}$ && $found == "$id" ]] || return 1
+        owner=$(docker inspect -f '{{index .Config.Labels "cloudmobile.run"}}' "$id") || return 1
+        [[ $owner == "$tag" ]] || return 1
+        docker rm -fv "$id" >/dev/null || return 1
+        found=$(docker ps -aq --no-trunc --filter "id=$id") || return 1
+        [[ -z $found ]] || return 1
+    fi
+    if [[ -n $dir ]]; then
+        for _ in {1..80}; do [[ ! -e $dir ]] && break; sleep .1; done
+        [[ ! -e $dir ]] || return 1
+    fi
+}
+retain() {
+    echo "Cleanup incomplete at $1. Retained dependencies for run=$tag directory=$work android=$ct holder=$hold reader=$sink" >&2
+    exit 1
+}
 cleanup() {
-    local status=$? x
-    trap - EXIT HUP INT TERM ERR
+    local status=$? x left volumes
+    trap - EXIT ERR
+    trap '' HUP INT TERM
     set +e
     if [[ -n $root && -d $root ]]; then
-        echo "peak tasks=$(cat "$root/pids.peak") memory=$(cat "$root/memory.peak")"
-        cat "$root/pids.events" "$root/memory.events"
-        grep -qx 'max 0' "$root/pids.events" && grep -qx 'oom 0' "$root/memory.events" &&
-            grep -qx 'oom_kill 0' "$root/memory.events" || status=1
+        events "$root" android || status=1
         if [[ $mode == --check && $status != 0 ]]; then
             timeout 8 docker exec --user 0:0 "$ct" /system/bin/logcat -b main -b system -b crash -d \
                 -v threadtime >"$work/failure.log" 2>&1
         fi
     fi
-    # The holder keeps BinderFS mounted until Android is gone. No global prune.
-    for x in "$ct" "$hold"; do
-        if [[ -n $x && $(docker inspect -f '{{index .Config.Labels "cloudmobile.run"}}' "$x") == "$tag" ]]; then
-            docker rm -fv "$x" >/dev/null || status=1
-        fi
+    # BinderFS must outlive Android. Never remove dependencies on an uncertain result.
+    remove_instance "$ct" "$tag" "$root" || retain android
+    if [[ -n $holder_root ]]; then events "$holder_root" holder || status=1; fi
+    remove_instance "$hold" "$tag-holder" "$holder_root" || retain holder
+    left=$(docker ps -aq --filter "label=$label") || retain containers
+    [[ -z $left ]] || retain containers
+    volumes=$(docker volume ls -q --filter "label=$label") || retain volumes
+    for x in $volumes; do
+        [[ $x == "$tag"-* ]] && docker volume rm "$x" >/dev/null || retain "$x"
     done
-    for x in $(docker volume ls -q --filter "label=$label"); do
-        [[ $x == "$tag"-* ]] && docker volume rm "$x" >/dev/null || status=1
-    done
+    volumes=$(docker volume ls -q --filter "label=$label") || retain volumes
+    [[ -z $volumes ]] || retain volumes
     if [[ -n $sink ]]; then
         exec 8>&-
         for _ in {1..50}; do kill -0 "$sink" 2>/dev/null || break; sleep .1; done
         if kill -0 "$sink" 2>/dev/null; then kill -TERM "$sink"; status=1; fi
         wait "$sink" || status=1
     fi
-    if [[ -n $root ]]; then
-        for _ in {1..80}; do [[ ! -e $root ]] && break; sleep .1; done
-        [[ ! -e $root ]] || status=1
-    fi
-    local left volumes
-    left=$(docker ps -aq --filter "label=$label") || status=1
-    volumes=$(docker volume ls -q --filter "label=$label") || status=1
-    [[ -z $left && -z $volumes && $(cat /proc/sys/net/unix/max_dgram_qlen) == "$hostq" ]] || status=1
-    rm -f -- "$work/stream" "$work/cpus" "$work/host" "$work/health"
+    [[ $(cat /proc/sys/net/unix/max_dgram_qlen) == "$hostq" ]] || status=1
+    rm -f -- "$work/stream" "$work/cpus" "$work/host" "$work/health" "$work/exit-status" || status=1
     if [[ $mode == --run ]]; then
         rm -f -- "$work/kmsg" "$work/audit"
         rmdir -- "$work" || status=1
     fi
     echo "cleanup run=$tag status=$status containers=${left:-none} volumes=${volumes:-none}"
+    if [[ $mode == --check && $status == 0 && $ready == yes ]]; then echo 'PASS automatic desktop'; fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -101,8 +134,9 @@ trap 'if [[ $mode == --run && $ready == yes ]]; then exit 0; else exit 130; fi' 
 [[ $(docker volume inspect -f '{{index .Labels "cloudmobile.run"}} {{.Options.type}} {{.Options.o}}' "$vol") == "$tag binder max=3" ]]
 mp=$(docker volume inspect -f '{{.Mountpoint}}' "$vol")
 [[ $mp == /*/volumes/"$vol"/_data ]]
-hold=$(docker run -d --pull never --network none --cap-drop ALL --security-opt no-new-privileges \
-    --read-only --no-healthcheck --cpus 1 --pids-limit 32 --memory 1g --label "$label" \
+hold=$(docker create --pull never --network none --cap-drop ALL --security-opt no-new-privileges \
+    --read-only --no-healthcheck --cpuset-cpus "$pair" --cpus 0.05 --pids-limit 8 --memory 16m \
+    --label "$label" --name "$tag-holder" \
     --mount "type=volume,src=$vol,dst=/binderfs,volume-nocopy" --entrypoint /system/bin/sh "$image" -ec '
     test "$(cat /proc/sys/vm/mmap_rnd_bits)" = 32
     test "$(cat /proc/sys/vm/mmap_rnd_compat_bits)" = 16
@@ -115,16 +149,29 @@ hold=$(docker run -d --pull never --network none --cap-drop ALL --security-opt n
     done
     chmod 0666 binder hwbinder vndbinder
     test "$(stat -c %a binder-control)" = 600
-    while :; do sleep 3600; done')
+    for n in binder hwbinder vndbinder; do
+        dev=$(stat -c %t:%T:%a:%u:%g "$n")
+        echo "cm17-device $n $dev"
+    done
+    echo cm17-binder-ready
+    exec sleep 2147483647')
+[[ $hold =~ ^[0-9a-f]{64}$ ]]
+holder_root=/sys/fs/cgroup/system.slice/docker-$hold.scope
+docker start "$hold" >/dev/null
+echo "holder=$hold"
+check_limits "$holder_root" 16777216 8 5
 for _ in {1..30}; do
     [[ $(docker inspect -f '{{.State.Running}}' "$hold") == true ]] || { docker logs --tail 5 "$hold"; exit 1; }
-    [[ $(docker exec "$hold" /system/bin/stat -c %a /binderfs/vndbinder) == 666 ]] && break
+    report=$(docker logs "$hold" 2>&1)
+    grep -qx cm17-binder-ready <<<"$report" && break
     sleep .2
 done
+grep -qx cm17-binder-ready <<<"$report"
+grep -qx 'max 0' "$holder_root/pids.events"
 devices=()
 pairs=()
 for n in binder hwbinder vndbinder; do
-    dev=$(docker exec "$hold" /system/bin/stat -c '%t:%T:%a:%u:%g' /binderfs/"$n")
+    dev=$(sed -n "s/^cm17-device $n //p" <<<"$report")
     [[ $dev =~ ^([a-f0-9]+):([a-f0-9]+):666:0:0$ ]]
     [[ $((16#${BASH_REMATCH[1]})) -eq $major ]]
     minor=$((16#${BASH_REMATCH[2]}))
@@ -148,7 +195,7 @@ done
 for f in audit host health; do : >"$work/$f"; done
 mkfifo -m 600 "$work/stream"
 exec 8<>"$work/stream"
-cat 8>&- <"$work/stream" >"$work/kmsg" &
+(trap '' HUP INT; exec cat 8>&- <"$work/stream" >"$work/kmsg") &
 sink=$!
 ct=$(docker create "${profile[@]}" "${devices[@]}" "${mounts[@]}" --label "$label" --name "$tag" \
     --cap-add SYS_ADMIN --cap-add BLOCK_SUSPEND --security-opt apparmor=unconfined --ulimit nice=40:40 \
@@ -165,16 +212,14 @@ docker start "$ct" >/dev/null
 echo "android=$ct"
 inside() { timeout 12 docker exec --user 0:0 "$ct" "/system/bin/$@"; }
 system_user() { timeout 12 docker exec --user 1000:1003 "$ct" "/system/bin/$@"; }
-until [[ $(inside getprop servicemanager.ready 2>/dev/null || :) == true ]]; do
+until manager=$(inside getprop servicemanager.ready 2>/dev/null) && [[ $manager == true ]]; do
     (( SECONDS-start < 40 ))
     [[ $(docker inspect -f '{{.State.Running}}' "$ct") == true ]]
     sleep .4
 done
 pid=$(docker inspect -f '{{.State.Pid}}' "$ct")
 [[ $(systemctl show -p Delegate --value "$unit") == yes && $(cat "/proc/$pid/cgroup") == "0::/system.slice/$unit" ]]
-[[ $(cat "$root/memory.max") == 1073741824 && $(cat "$root/pids.max") == 512 ]]
-awk '$1==2*$2 {ok=1} END{exit !ok}' "$root/cpu.max"
-[[ $(cat "$root/cpuset.cpus.effective") == "$pair" ]]
+check_limits "$root" 1056964608 504 195
 grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$pid/status"
 grep -Eq '^NoNewPrivs:[[:space:]]+1$' "/proc/$pid/status"
 for ns in mnt net cgroup; do
@@ -203,7 +248,7 @@ done
 echo "$vmap $scope" >"$work/host"
 echo 'Verified private mounts and resource limits'
 while ! grep -q '^cm17-desktop ready' "$work/kmsg"; do
-    if grep -q '^cm17-desktop exit=' "$work/kmsg" || (( SECONDS-start > 300 )); then
+    if grep -q '^cm17-desktop exit=[1-9]' "$work/kmsg" || (( SECONDS-start > 300 )); then
         grep '^cm17-desktop ' "$work/kmsg" | tail -8 >&2
         exit 1
     fi
@@ -212,6 +257,9 @@ while ! grep -q '^cm17-desktop ready' "$work/kmsg"; do
     sleep 1
 done
 desktop() {
+    [[ $(docker inspect -f '{{.State.Running}}' "$hold") == true ]]
+    inside logcat -d -b system -b main -v threadtime -s ActivityManager:I Zygote:I '*:S' |
+        python3 -B "$here/evidence.py" starts "$work/kmsg"
     inside sh /system/etc/cm17/live.sh
     system_user sh /system/etc/cm17/health.sh
     echo "elapsed=$((SECONDS-start)) tasks=$(cat "$root/pids.current")"
@@ -224,8 +272,7 @@ if [[ $mode == --check ]]; then
     [[ $display =~ ^[0-9]+$ ]]
     for n in first last; do
         if [[ $n == last ]]; then sleep 150; desktop; fi
-        system_user screencap -p -d "$display" >"$work/$n.png"
-        [[ -s $work/$n.png ]]
+        system_user screencap -d "$display" | python3 -B "$here/evidence.py" capture >"$work/$n.png"
         sha256sum "$work/$n.png"
     done
     [[ $(docker inspect -f '{{.State.Health.Status}}' "$ct") == healthy ]]
@@ -234,8 +281,12 @@ if [[ $mode == --check ]]; then
     python3 -B "$here/../../verify.py" container-properties "$work/properties" "$here/product.fingerprint"
     inside logcat -b main -b system -b crash -d -v threadtime >"$work/boot.log"
     desktop
-    echo 'PASS automatic desktop'
 else
-    docker wait "$ct" >/dev/null &
+    docker wait "$ct" 8>&- >"$work/exit-status" &
     wait "$!"
+    result=$(cat "$work/exit-status")
+    [[ $result =~ ^(0|[1-9][0-9]{0,2})$ && $result -le 255 ]] ||
+        { echo 'Invalid docker wait status' >&2; exit 1; }
+    echo "Android exited with status $result"
+    exit "$result"
 fi

@@ -3,9 +3,10 @@
 set -eu
 export PATH=/system/bin
 test -f /dev/cm17/ready
-test "$(getprop sys.boot_completed)" = 1
-test "$(getprop init.svc.bootanim)" = stopped
-test "$(getprop service.bootanim.exit)" = 1
+for pair in sys.boot_completed=1 init.svc.bootanim=stopped service.bootanim.exit=1; do
+    value=$(getprop "${pair%=*}")
+    test "$value" = "${pair#*=}"
+done
 adbd=$(getprop init.svc.adbd)
 case "$adbd" in ''|stopped) ;; *) exit 1 ;; esac
 if pidof adbd; then exit 1; else test "$?" -eq 1; fi

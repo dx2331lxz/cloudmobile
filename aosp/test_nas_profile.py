@@ -24,7 +24,7 @@ def run_cli(*args):
 
 
 class NasProfileTests(unittest.TestCase):
-    def assert_profile(self, pair, argv):
+    def assert_profile(self, pair, argv, *, desktop=False):
         self.assertIsInstance(argv, list)
         for token in argv:
             self.assertIsInstance(token, str)
@@ -35,10 +35,10 @@ class NasProfileTests(unittest.TestCase):
             ("--pull", "never"),
             ("--network", "none"),
             ("--read-only",),
-            ("--pids-limit", "512"),
-            ("--cpus", "2"),
+            ("--pids-limit", "504" if desktop else "512"),
+            ("--cpus", "1.95" if desktop else "2"),
             ("--cpuset-cpus", pair),
-            ("--memory", "1g"),
+            ("--memory", "1008m" if desktop else "1g"),
             ("--security-opt", "no-new-privileges"),
             ("--cap-drop", "NET_RAW"),
             ("--cap-drop", "MKNOD"),
@@ -72,8 +72,14 @@ class NasProfileTests(unittest.TestCase):
                 self.assert_profile(pair, result.stdout[:-1].decode("ascii").split("\n"))
 
     def test_cli_rejects_invalid_input_without_partial_output(self):
-        for args in [(), ("0-1", "2-3"), ("0-1", "--privileged"), *((pair,) for pair in INVALID)]:
+        for args in [(), ("0-1", "2-3"), ("0-1", "--privileged"), ("--desktop",), ("--desktop", "0-3"),
+                     *((pair,) for pair in INVALID)]:
             with self.subTest(args=args):
                 result = run_cli(*args)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, b"")
+
+    def test_desktop_reserves_capacity_for_the_holder(self):
+        result = run_cli("--desktop", "2-3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_profile("2-3", result.stdout.decode("ascii").splitlines(), desktop=True)
