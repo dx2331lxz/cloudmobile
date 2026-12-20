@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- Android 17 NAS 离线容器在现行配额下完成一次空白数据 `--check` 冷启动：63 秒到达 Launcher3，215/216 秒复拍，峰值 498 个任务、零任务限额、零 OOM。扩大 `app_queries.h` 的已发布服务放行范围，降低显式 Binder 线程上限，并在空白一次性实例启动时停用 12 个非必需组件。范围与证据见[进度记录](docs/container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
 - [Android 17 离线集成镜像](aosp/container17/desktop/README.md)首次从空白数据自动启动至 Launcher3。增加私有归档、启动回收入口及分开的桌面和进程健康检查。修复开机属性残留导致的误判。
 - [Android 17 离线副本](aosp/container17/diagnostic/nas/README.md)验证双色图层和移除恢复，核对 LatinIME 与 Launcher3 绑定。限制早期 DropBox 递归上报，将断网副本的日志队列与 r2 对齐，并提供可单独检查的[启动参数](aosp/container17/diagnostic/nas_profile.py)。
 - 修复 [Android 17 NAS 离线测试](docs/container17/README.md)中备用闹钟的监听器分发和无驱动状态读取。J46a 首次通过分阶段启动，原 SystemUI 和 Launcher3 保持运行，空白锁屏上滑后进入桌面。正式控制台交互仍待验收。

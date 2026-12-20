@@ -13,14 +13,14 @@
 
 ## M1 首次可交互离线桌面
 
-- [ ] M1-01 离线 DNS 保留开表错误并拒绝查询，核验监听、双服务归属、五个客户端和原进程存活至少 8 秒。[NAS 离线助手](../../aosp/container17/diagnostic/nas/README.md)保留原版解析器，五种 UID、代理拒绝和双服务同 PID 持续 8 秒通过。共享 Linux 的[另一版诊断库](../../aosp/container17/README.md#离线-dns-专用库对照)仅有主机对照，保留开表错误的运行时路径未验收。
+- [ ] M1-01 离线 DNS 保留开表错误并拒绝查询，核验监听、双服务归属、五个客户端和原进程存活至少 8 秒。[NAS 离线助手](../../aosp/container17/diagnostic/nas/README.md)保留原版解析器，五种 UID、代理拒绝和双服务同 PID 持续 8 秒通过。[I10c](progress.md#2026-12-17--m1-03-服务就绪与应用绑定) 再次确认两项服务持续归原进程。共享 Linux 的[另一版诊断库](../../aosp/container17/README.md#离线-dns-专用库对照)仅有主机对照，保留开表错误的运行时路径未验收。
 - [x] M1-02 [J17c](progress.md) 核验 netstats、connectivity 和 network_management 同属原 SystemServer。J19a 记录 ConnectivityService 初始化完成。断网副本无局域网访问监听。
-- [ ] M1-03 [J50c](progress.md#nas-断网闹钟与应用联测) 原系统进程持有 DropBox，早期递归异常归零。恢复包管理和首次优化日志，网络管理就绪仍因防火墙类型设置被拒而失败。其他进程仍待核对。
-- [x] M1-04 双 Zygote 和原 SystemServer 同轮稳定至少 8 秒，开机期间无替换。[J46a](progress.md#nas-断网闹钟与应用联测) 开机前后均核验身份，开机后相隔 10 秒的 PID 和启动时刻一致，退出复核未替换。
+- [x] M1-03 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 空白数据冷启动中，原 SystemServer 通过早期网络检查并到达阶段 1000；用户 0 解锁、Keystore 派生通知 allow=1；activity、network_management、netstats、connectivity 归原系统进程，netd 与 dnsresolver 同属原进程，`CM17Net listeners=4`，首末网络管理 dump 均为 `alive`。`boot.log` 应用致命异常 0；QuickSearchBox、Contacts 和 `android.process.media` 等进程启动。DropBox 早期递归异常归零、崩溃报告排队主机回归通过；I11j 的三份 `system_app_crash` 只核对元数据，未读正文。本轮停用 12 个非必需组件的范围见[总览](README.md)。
+- [x] M1-04 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 双 Zygote、原 SystemServer、SystemUI 和 Launcher3 在 63 秒至 216 秒之间 PID 与启动时刻一致；`live.sh` 与 `health.sh` 三次通过，开机期间无替换。
 - [x] M1-05 [J46a](progress.md#nas-断网闹钟与应用联测) ART 核对 114 个计划包和 115 条文件结果，90 跳过、25 执行，无路径错误和任务数限额事件。
-- [x] M1-06 [I9a、I9b](progress.md#nas-离线集成镜像) 统一镜像提供全部启动文件，自动启动。核对主实例和工具副本的配额、私有挂载、任务峰值和回收。主实例内存达到限额，未触发任务限制或 OOM。
-- [x] M1-07 [I9a、I9b](progress.md#nas-离线集成镜像) 空白数据完整启动，五个进程与原始启动记录一致，核对产品指纹、自然开机、动画退出、亮屏和前台窗口，150 秒后复拍通过。
-- [x] M1-08 同次启动确认 SystemUI、Launcher 存活且桌面窗口在前台。[J46a](progress.md#nas-断网闹钟与应用联测) 五个原进程核验和相隔至少 9 秒的两次 QuickstepLauncher 焦点、桌面复拍通过，已核对私有截图摘要。
+- [x] M1-06 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 主实例峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、内存限额 0，OOM 和 kill 为 0。工具副本峰值 5、事件 0。合计 512 个任务的配额不变，峰值余量 6。
+- [x] M1-07 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 空白数据完整启动：63 秒到 Launcher3，215/216 秒复拍，两次 720×1280 截图；核对产品指纹、开机动画状态、用户 0 解锁和前台窗口。
+- [x] M1-08 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 同次启动确认原 SystemUI、Launcher3 存活且 QuickstepLauncher 窗口在前台；`health.sh` 三次通过，末次 `elapsed=216 tasks=422`。
 - [x] M1-09 J17c 动态标志、J46a 桌面复拍和 [J48c 双色图层](progress.md#nas-断网闹钟与应用联测) 验证通过。720×1280 截屏逐像素核验 64×32 区域红绿切换、周围不变、移除恢复和原动画身份。仅覆盖当前软件显示。
 - [ ] M1-10 [J51b](progress.md#nas-断网闹钟与应用联测) 控制台进程内调用经断网实例命令通道完成滑动、点击和软键盘显示。输入前原系统进程退出。J52a 原进程存活，休眠后输入测试中断。文字回读、按键、稳定性和正式控制台链路待验收。
 - [ ] M1-11 [I9a、I9b](progress.md#nas-离线集成镜像) 同一镜像两份空白数据重复通过 07、08。仍需重复 09 的图层变化检查并完成 10 的控制台交互。

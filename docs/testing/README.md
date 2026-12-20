@@ -34,7 +34,7 @@
 | [早期启动诊断](../../aosp/test_init_diagnostic.py) | 8 | 0 | 随机化参数只读预检、就绪探针、容器早退、OOM、首条致命错误、异常文件和清理失败 |
 | [测试副本回收](../../aosp/test_container_cleanup.py) | 3 | 0 | 模拟 Docker，核对四个脚本在继承环境、提前退出、镜像构建和容器创建失败时的清理范围 |
 | [ART 服务](../../aosp/test_artd.py) | 3 | 0 | 服务能力差分、首次优化计划和结果、错误与时序 |
-| [离线网络监听](../../aosp/test_netd_listener.py) | 5 | 0 | 监听生命周期、调用身份、服务发布和原进程进度 |
+| [离线网络监听](../../aosp/test_netd_listener.py) | 6 | 0 | 监听生命周期、调用身份、服务发布和原进程进度。离线 DNS 构建单独验证网络栈登记及 `isAlive` 的系统、网络栈 UID 条件 |
 | [离线 DNS 原型](../../aosp/test_offline_dns.py) | 8 | 0 | 独立构建、链接筛选、原版输入、旧策略、发布身份、Unix 套接字、稳定接口及反例 |
 | [网络统计版本与进度](../../aosp/test_netbpf_version.py) | 3 | 0 | 原版版本首行、内存表共享、统计服务注册及后续阶段 |
 | [离线 CLAT](../../aosp/test_clat.py) | 2 | 0 | 原始诊断、不可用接口注册与库映射观察 |
@@ -46,17 +46,25 @@
 | [NAS 桌面数据](../../aosp/test_nas_installd.py) | 3 | 0 | 标签预读、ENOENT 与 ENODATA、包名、身份和目录属主 |
 | [NAS 输入法与审计](../../aosp/test_nas_ime.py) | 2 | 0 | 实时包身份、目录属主、服务发布、查询边界与四种编译配置下的调用方审计 |
 | [NAS 已知图层](../../aosp/test_nas_layer.py) | 7 | 0 | 原始截屏格式、双色图层坐标、全帧比对、单像素错误和移除后恢复 |
-| [NAS 早期错误上报](../../aosp/test_nas_dropbox.py) | 4 | 0 | 原路径复现、系统进程身份与阶段、服务发布、异常和真实返回值传递 |
+| [NAS DropBox](../../aosp/test_nas_dropbox.py) | 8 | 0 | 早期错误上报、系统进程身份、合并修剪、应用崩溃报告排队及失败传播。Android 运行态单独验收 |
+| [NAS 快捷方式位图等待](../../aosp/test_nas_shortcut_wait.py) | 3 | 0 | 源码摘要、变换边界和输出隔离。保留排入位图后的原有等待与中断处理 |
+| [NAS 应用存储](../../aosp/test_nas_app_storage.py) | 6 | 0 | MediaProvider 所需的父目录、私有临时卷、权限和初始化次序 |
+| [NAS 应用绑定](../../aosp/test_nas_boot_bind.py) | 15 | 0 | 仅已发布服务、完整包组、目录属主、名单解析、拒绝反例、审计与离线 stats 按需启动边界 |
+| [NAS 网络管理就绪](../../aosp/test_nas_network_ready.py) | 2 | 0 | 仅处理启动时默认防火墙拒绝，核对源码和差分生成 |
 | [NAS 离线配置](../../aosp/test_nas_profile.py) | 5 | 0 | 对照分阶段和集成实例的选项，核验为辅助容器预留的额度，拒绝错误的 CPU 列表、额外参数和部分输出 |
 | [集成镜像桌面](../../aosp/test_nas_desktop.py) | 14 | 0 | 只读核对启动、单一进程、用户 0、设备解锁、亮屏、应用和真实窗口。区分唤醒前、上滑前和桌面，拒绝过渡状态、冲突及查询失败 |
 | [桌面上滑与回执](../../aosp/test_nas_welcome.py) | 16 | 0 | 两端脚本联动，覆盖请求发出后界面变化、确认时效、错序、失败回执、最多三次及桌面零上滑 |
 | [启动身份](../../aosp/test_nas_boot.py) | 4 | 0 | 首次有效进程、PID 复用或替换、属性读取失败与空值 |
 | [启动记录与截图](../../aosp/test_nas_evidence.py) | 3 | 0 | 启动日志与五个进程身份一致，拒绝黑屏、截断和错误格式，核对像素无损 |
-| [前台运行与停止](../../aosp/test_nas_supervisor.py) | 7 | 0 | 模拟组装中断、宿主或容器命名空间及文件身份查询失败、最后时刻容器退出、资源删除失败、回收顺序及容器退出码 |
+| [前台运行与停止](../../aosp/test_nas_supervisor.py) | 8 | 0 | 模拟组装中断、宿主或容器命名空间及文件身份查询失败、主 cgroup 消失前最后一次完整采样、最后时刻容器退出、资源删除失败、回收顺序及容器退出码 |
 | [容器存活](../../aosp/test_nas_live.py) | 6 | 0 | 五进程 PID 与启动时刻、动画重启、ADB、任务和内存事件。正常休眠和切换应用时后台存活检查仍可通过 |
-| **合计** | **255** | **3** | 253 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行相同的 2 项 C++ 用例，不重复计数 |
+| **基础合计** | **287** | **3** | 285 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行同样的 2 项 C++ 用例。下文的 r2 源码对照另计 |
 
 另有 [5 项 Rust 用户初始化状态测试](../../aosp/container17/diagnostic/nas/README.md#用户-0-首次初始化)和 1 项指定 `CM17_INSTALLD_R2_ROOT` 后运行的 installd 源码差分，2026-12-16 独立通过，未计入表中合计。
+
+快捷方式位图等待另有[独立 r2 JVM 对照](../container17/progress.md#2026-12-17--m1-03-服务就绪与应用绑定)。原版和候选各通过 12 项行为测试，未计入公开合计。Android 安装态和任务余量单列验收。
+
+2026-12-20 的 I11o 主机检查：指定 JDK 17、项目 LLVM 与已核实的 r2 网络管理源码后，Python 299 项中 296 项通过，3 项缺私有应用库跳过；Debug 和 sanitizers 各 2 项 CTest 通过。同轮更新了 `app_queries.h` 的单包名单、UID 1027/2000 身份和 `uri_grants`/`device_lock`/`device_policy` 查询，`test_nas_boot_bind.py` 15 项通过。整机结果见[进度台账](../container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
 
 ### 公开模式
 
@@ -64,7 +72,7 @@
 build/venv/bin/python tools/check.py --lint
 ```
 
-公开模式忽略两个私有输入环境变量。只有列出的三个可选用例允许跳过。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
+公开模式忽略两个私有应用库环境变量。基础 Python 检查有 288 项，其中 285 项应通过，3 项依赖私有应用库。用 `CM17_NETWORK_READY_SOURCE` 指定已核实的 Android 17 r2 原始 `NetworkManagementService.java` 后，另执行[网络管理就绪的 11 项 JVM 差分检查](../../aosp/test_nas_network_ready_runtime.py)。未提供 r2 源码时，允许 JVM 对照整组跳过。指定路径错误、摘要不匹配或源码已就绪但 JDK 不可用时，检查失败。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
 
 ### 本地完整模式
 
@@ -76,7 +84,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个输入都存在，表中全部 186 项通过且无跳过。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个应用库输入都存在，基础合计的 290 项用例均应通过，其中 Python 288 项、C++ 2 项。可另行启用 r2 源码差分。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 
@@ -110,7 +118,7 @@ build/venv/bin/python tools/check.py --private --lint
 | [合成器与图形缓冲区](../../aosp/container17/README.md#合成器与图形缓冲区) | 变更图形 HAL、服务授权、VKMS 或设备映射 | 2026-12-15 H1 缺 mapper，B1 被旧探针拒绝，B2 跨进程双向读写、占位屏枚举和 SurfaceFlinger 双接口通过。观察 8.18 秒，无重启。上电失败，未验证实际画面、SystemServer 联合启动或开机。两轮均卸载了本次加载的 VKMS |
 | [系统服务与图形联合验证](../../aosp/container17/README.md#系统服务与图形联合验证) | 改变服务、平台开关、挂载、输入能力或镜像配置链接 | 2026-12-15 J9 越过 EventHub，J10 修订 ProtoLog 路径，J11 核对 24 个平台开关文件。J12 截图仍全黑。J13 至 J15 原始 SystemServer 均中止，主 Zygote 重启，无新截图 |
 | [首次软件包优化](../../aosp/container17/README.md#首次软件包优化) | 改动 ART 服务能力、APEX、副本挂载或结果解析 | 2026-12-15 单文件挂载被拒，独立副本两次 isAlive 通过。J12 至 J14 各有 114 个包、115 条结果，90 条跳过。前两轮各执行 25 条，J14 执行 24 条，另有 1 条失败。产物定位错误依次为 176、178、178 次，三轮均未通过。J15 的 114 个计划包中仅 113 个有结果，仍有 178 次错误 |
-| [离线网络事件监听](../../aosp/container17/README.md#离线网络事件监听) | 改动 INetd、调用身份、原版对象链接或启动时序 | 2026-12-15 独立模式拒绝 109 项业务方法，重复登记后死亡清理通过。J13 至 J15 原始 SystemServer 均登记并发布 network_management。未验证联网或持续运行 |
+| [离线网络事件监听](../../aosp/container17/README.md#离线网络事件监听) | 改动 INetd、调用身份、原版对象链接或启动时序 | 2026-12-15 独立模式拒绝 109 项业务方法，重复登记后死亡清理通过。J13 至 J15 原始 SystemServer 均登记并发布 network_management。12-17 主机模拟验证离线 DNS 构建的 `isAlive` 与其余 108 项业务拒绝，独立模式仍拒绝 109 项。I10l 的真实 Framework dump 输出存活状态，末次存活及候选的真实拒绝矩阵待复验 |
 | [网络统计初始化](../../aosp/container17/README.md#j14-的版本恢复与-clat-校验) | 改动精简 init、版本输入、网络库或服务进度判据 | 2026-12-15 J13 缺少版本文件。J14 原版首行只读校验、UID 1000 读取和原版库映射通过。CLAT 校验中止，未注册 netstats，未进入网络策略。缺失、错误版本、附加指令及错误进程等主机负例通过 |
 | [离线 CLAT 与网络统计](../../aosp/container17/README.md#j15-的离线-clat-与网络统计) | 改动 CLAT、调试库构建和覆盖、映射采样或 BPF 依赖 | 2026-12-15 J15 主机 64 组条件和 11 次模拟调用通过。容器保留 47 条诊断，注册不可用接口后因缺少配置表退出。netstats 未注册，动态库映射未采到。观察器提前启动仅经主机测试 |
 | [离线内存表](../../aosp/container17/README.md#j16-的离线内存表) | 改动服务端工厂、诊断 JAR、表共享或网络统计进度判据 | 2026-12-15 独立 JVM 验证 12 组初始化、两组故障注入、19 处调用与 17 张表。诊断 JAR 的 DEX 调用分布和临时 APEX 差分通过 |

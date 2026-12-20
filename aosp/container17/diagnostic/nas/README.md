@@ -52,6 +52,7 @@ python3 -B "$diag/build_binder_metadata.py" "$parent" --nas-device-refusal
 - **回环事件**　J25a 保留两项 UID 通知拒绝。回环事件监听原生代码依赖缺失的 ringbuf，导致进程中止。仅离线副本在复查隔离条件后省略这个消费者。防火墙类型设置仍失败。
 - **应用隔离**　[64 位运行库](../build_zygote_runtime.py)仅在用户 0 的应用 UID、容器、指定 userdebug 产品、两个显式诊断属性、无 SELinux 且两处标签均缺失时省略重标记。保持原版私有挂载、UID 切换、能力和 seccomp 路径。双 Zygote 启动前在实例内执行[私有映射](app_mirrors.sh)，逐个核验数据和 JIT 目录的设备号与 inode。
 - **服务查询**　启用 `--boot-apps` 后，按 [r2 系统包与服务清单](app_queries.h)核对实时 UID、单一包名、系统来源、私有数据目录属主。包管理器未完成写入时拒绝。应用查询单独审计，应用注册和列举保持拒绝。应用不能直接查询 netd、DNS 解析器、密钥服务或 Gatekeeper。
+- **统计服务查询**　r2 的 `apex/statsd.rc` 将 statsd 放在 main 类，未声明按需启动的 `aidl/stats` 接口。仅在 `--boot-apps` 的容器 UID 策略生效时，[查询变换](../offline_dns.py)在权限检查后对未发布的 `stats` 保留空句柄，省去向 init 请求启动的线程。已发布的服务、`statsmanager`、`netstats`、其他按需启动及拒绝路径保持原行为。
 
 ### J26 至 J28 的分阶段验证
 
@@ -246,6 +247,10 @@ J46a 在约 743 ms 内记录了 2397 次 DropBox 未发布异常。r2 的 System
 仅在单独生成诊断服务包时使用 [JDK 25 工具](GuardEarlyDropBox.java)。从同版合并包提取原 ActivityManagerService.class，以原文件和新输出路径为两个参数。工具校验摘要，只在 addErrorToDropBox 内对紧跟 DropBoxManager 类常量的那一次调用接入 [NasDropBox](NasDropBox.java)。显示和锁屏查询、原异常处理、空返回和上报逻辑均保留。
 
 此逻辑只在指定产品、userdebug、离线和空白卷标记、系统 UID、未就绪且两个开机属性均为空时生效。检查启动记录内的 PID 与父 PID，启动时刻字段仅核对正整数格式。原进程的实际启动时刻仍由分阶段脚本独立复核。只对 system_server 的 WTF 预查服务，未发布时记录警告并返回空，防止错误上报产生同类错误。已发布及其他路径调用原 Context。主机[行为对照](../../../test_nas_dropbox.py)使用合成注册器。
+
+应用崩溃报告的诊断候选须显式给 `GuardEarlyDropBox` 加 `--crash-report-fallback`。编译同版 `NasDropBox.java` 后，用 [CopyDropBoxCrashReport](CopyDropBoxCrashReport.java) 把新增方法写入固定摘要的已安装 helper，保留原构造和方法。两项工具都要求新输出文件。包装前核对原 class、基线变换和候选的字节码，并检查同步执行、限频和系统进程自身崩溃的等待保持原路径。
+
+报告先走原线程创建。在空白离线实例开机前，只有外部进程的 `crash` 遇到同版 ART 和 Bionic 的 `pthread_create` EAGAIN 时，才把原报告任务转交给 AMS 已初始化的后台 Handler。调用者不等待报告写入。接受后尝试记录原异常，无法排队仍抛出原异常。任务上限事件和应用原始崩溃仍视为失败。主机测试覆盖排队、原异常及告警失败，真实报告写入和后台队列的后续进展须独立检查。
 
 J49a 仍有 1035 条服务缺失异常。J50a 启用诊断包后保留 4 条原始告警，缺失异常为 0，启动后 DropBox 仍由原 SystemServer 持有。对照包按 r2 的 R8 和归档步骤重建，先核对 J39a 的参考 DEX 和整包逐字节相同，再比较候选包，63 个条目仅 classes.dex 变化。
 

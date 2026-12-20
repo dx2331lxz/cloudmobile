@@ -15,6 +15,7 @@ OPTIONAL = {
     "test_sha256.SHA256Tests.test_unwind_tables",
     "test_egl.TestEgl.test_full_build",
 }
+OPTIONAL_R2_SOURCE = "setUpClass (test_nas_network_ready_runtime.NasNetworkReadyRuntimeTests)"
 
 
 def run(*args):
@@ -58,6 +59,8 @@ def main():
     unexpected = {test.id() for test, _ in result.skipped}
     if not args.private:
         unexpected -= OPTIONAL
+    if not os.environ.get("CM17_NETWORK_READY_SOURCE"):
+        unexpected.discard(OPTIONAL_R2_SOURCE)
     if unexpected:
         raise SystemExit(f"Unexpected skips: {sorted(unexpected)}")
     return 0 if result.wasSuccessful() else 1

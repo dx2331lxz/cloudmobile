@@ -133,7 +133,9 @@ echo "cm17-desktop odsign.verification.success=$verification"
 phase=art
 setprop ro.cm17.vmap_stack "$vmap"
 mkdir -m 0551 /data/vendor_ce
-setprop dalvik.vm.extra-opts '-XX:ParallelGCThreads=1 -Dkotlinx.coroutines.scheduler.core.pool.size=2'
+setprop dalvik.vm.extra-opts '-XX:ParallelGCThreads=1 -Dkotlinx.coroutines.scheduler.core.pool.size=1'
+setprop dalvik.vm.perfetto_hprof false
+prop dalvik.vm.perfetto_hprof false
 setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 2
 # r2 frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk
 setprop dalvik.vm.heapstartsize 8m
@@ -157,11 +159,14 @@ expect "$data_id" stat -c %d:%i /data/user/0
 setprop ro.cm17.blank_ce 1
 setprop sys.use_memfd true
 setprop ro.cm17.offline_system_server 1
+setprop ro.cm17.no_jit_profile 1
+prop ro.cm17.no_jit_profile 1
 setprop ro.lmk.psi_window_size_ms 2000
 start_service lmkd
 setprop ro.hardware.egl angle
 setprop ro.hardware.vulkan pastel
-setprop debug.angle.feature_overrides_disabled supportsSurfacelessQueryExtension
+setprop debug.angle.feature_overrides_disabled supportsSurfacelessQueryExtension:alwaysRunLinkSubJobsThreaded:enableParallelCompileAndLink
+prop debug.angle.feature_overrides_disabled supportsSurfacelessQueryExtension:alwaysRunLinkSubJobsThreaded:enableParallelCompileAndLink
 start_service cm17-audio android.hardware.audio.core.IConfig/default \
     android.hardware.audio.core.IModule/default android.hardware.audio.effect.IFactory/default
 start_service vendor.graphics.allocator android.hardware.graphics.allocator.IAllocator/default
@@ -215,7 +220,50 @@ for app in com.android.systemui com.android.launcher3; do
     parent=$(awk '/^PPid:/{print $2}' "/proc/$app_pid/status")
     test "$parent" = "$primary" || test "$parent" = "$secondary"
 done
+# A blank one-shot instance has no upgraded data to migrate. Disable the
+# packages that own the PRE_BOOT_COMPLETED receivers before the pre-boot query,
+# plus the photo picker, so that the empty migration pass cannot pull in its
+# extra processes. Re-enable them after BOOT_COMPLETED has been posted.
+for package in \
+    com.android.documentsui \
+    com.android.managedprovisioning \
+    com.android.providers.calendar \
+    com.android.providers.contacts \
+    com.android.providers.media.module \
+    com.android.settings \
+    com.android.inputmethod.latin \
+    com.android.photopicker \
+    com.android.cellbroadcastreceiver \
+    com.android.nfc \
+    android.ext.services \
+    com.android.keychain
+do
+    if cmd package disable-user --user 0 "$package"; then
+        cmd package list packages --user 0 -d | grep -Fx "package:$package"
+        echo "cm17-desktop disabled package $package"
+    else
+        echo "cm17-desktop could not disable package $package"
+    fi
+done
 wait_for 90 prop sys.boot_completed 1
+# The empty pre-boot pass and BOOT_COMPLETED have been posted by now. Restore
+# the packages before the foreground flow so applications remain testable.
+sleep 15
+for package in \
+    com.android.documentsui \
+    com.android.managedprovisioning \
+    com.android.providers.calendar \
+    com.android.providers.contacts \
+    com.android.providers.media.module \
+    com.android.settings \
+    com.android.photopicker
+do
+    if cmd package enable --user 0 "$package"; then
+        echo "cm17-desktop enabled package $package"
+    else
+        echo "cm17-desktop could not enable package $package"
+    fi
+done
 wait_for 30 prop init.svc.bootanim stopped
 prop service.bootanim.exit 1
 expect "$server" pidof system_server

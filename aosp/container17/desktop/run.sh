@@ -72,12 +72,34 @@ root=
 holder_root=
 ready=no
 checked=no
+last_boot_sample=
 check_limits() {
     local dir=$1
     expect "$2" cat "$dir/memory.max"
     expect "$3" cat "$dir/pids.max"
     awk -v share="$4" 'NF==2 && $2>0 && 100*$1==share*$2 {ok=1} END{exit !ok}' "$dir/cpu.max"
     expect "$pair" cat "$dir/cpuset.cpus.effective"
+}
+sample_boot_resources() {
+    # The scope may disappear before the EXIT trap can read final counters.
+    # Publish a complete sample only, and never use it to certify a healthy boot.
+    local tasks memory task_max key value extra memory_max= oom= oom_kill=
+    expect "$scope" stat -Lc '%d:%i' "$root" || return 1
+    read -r tasks <"$root/pids.peak" && read -r memory <"$root/memory.peak" || return 1
+    [[ $tasks =~ ^[1-9][0-9]*$ && $memory =~ ^[1-9][0-9]*$ ]] || return 1
+    read -r key task_max extra <"$root/pids.events" || return 1
+    [[ $key == max && $task_max =~ ^[0-9]+$ && -z $extra ]] || return 1
+    while read -r key value extra; do
+        [[ $value =~ ^[0-9]+$ && -z $extra ]] || return 1
+        case "$key" in
+            max) [[ -z $memory_max ]] || return 1; memory_max=$value ;;
+            oom) [[ -z $oom ]] || return 1; oom=$value ;;
+            oom_kill) [[ -z $oom_kill ]] || return 1; oom_kill=$value ;;
+        esac
+    done <"$root/memory.events" || return 1
+    [[ -n $memory_max && -n $oom && -n $oom_kill ]] || return 1
+    expect "$scope" stat -Lc '%d:%i' "$root" || return 1
+    last_boot_sample="tasks=$tasks task_max=$task_max memory=$memory memory_max=$memory_max oom=$oom oom_kill=$oom_kill"
 }
 events() {
     local dir=$1 tasks memory limit
@@ -138,6 +160,9 @@ cleanup() {
         fi
     elif [[ $mode == --check ]]; then
         echo 'Android cgroup disappeared before cleanup' >&2
+        if [[ -n ${last_boot_sample:-} ]]; then
+            echo "Last boot sample (not final) $last_boot_sample" >&2
+        fi
         mark_failed
     fi
     # BinderFS must outlive Android. Never remove dependencies on an uncertain result.
@@ -308,6 +333,7 @@ while ! grep -q '^cm17-desktop ready' "$work/kmsg"; do
     fi
     [[ -r $root/pids.current ]]
     kill -0 "$sink"
+    if [[ $mode == --check ]]; then sample_boot_resources 2>/dev/null || :; fi
     sleep 1
 done
 desktop() {

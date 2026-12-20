@@ -1,5 +1,6 @@
 // Standalone, offline r2 listener fixture. No network controllers or traffic generation.
 #include "EventReporter.h"
+#include "netd_listener_policy.h"
 #include <android/net/BnNetd.h>
 #include <android/net/BnNetdUnsolicitedEventListener.h>
 #include <android/os/IServiceManager.h>
@@ -29,9 +30,10 @@ using net::INetd;
 using net::INetdUnsolicitedEventListener;
 using binder::Status;
 
+constexpr uint32_t kIsAlive = BnNetd::TRANSACTION_isAlive;
 constexpr uint32_t kRegister = BnNetd::TRANSACTION_registerUnsolicitedEventListener;
 constexpr uint32_t kLast = BnNetd::TRANSACTION_networkAllowBypassVpnOnNetwork;
-static_assert(INetd::VERSION == 18 && kRegister == 90 && kLast == 110);
+static_assert(INetd::VERSION == 18 && kIsAlive == 1 && kRegister == 90 && kLast == 110);
 static_assert(INetd::HASH == "c1bb4eac63bf70e3b1fc43f626693deafb43c5b0");
 
 class OfflineListener final : public net::INetdDelegator {
@@ -47,9 +49,12 @@ class OfflineListener final : public net::INetdDelegator {
         if (code == IBinder::INTERFACE_TRANSACTION || code == IBinder::PING_TRANSACTION ||
             code == TRANSACTION_getInterfaceVersion || code == TRANSACTION_getInterfaceHash)
             return BnNetd::onTransact(code, data, reply, flags);
+#ifdef CM17_OFFLINE_DNS
+        if (code == kIsAlive) return BnNetd::onTransact(code, data, reply, flags);
+#endif
         if (code == kRegister) {
             auto* ipc = IPCThreadState::self();
-            if (ipc->getCallingUid() != 1000 || ipc->getCallingPid() <= 1) {
+            if (!cm17::CanRegisterNetdListener(ipc->getCallingUid(), ipc->getCallingPid())) {
                 __android_log_print(ANDROID_LOG_INFO, "CM17Net", "denied uid=%u pid=%d",
                                     ipc->getCallingUid(), ipc->getCallingPid());
                 return Status::fromExceptionCode(Status::EX_SECURITY).writeToParcel(reply);
@@ -61,11 +66,22 @@ class OfflineListener final : public net::INetdDelegator {
         return Status::fromExceptionCode(Status::EX_UNSUPPORTED_OPERATION).writeToParcel(reply);
     }
 
+#ifdef CM17_OFFLINE_DNS
+    Status isAlive(bool* alive) override {
+        const auto* ipc = IPCThreadState::self();
+        if (!cm17::CanReadOfflineNetdStatus(ipc->getCallingUid(), ipc->getCallingPid()))
+            return Status::fromExceptionCode(Status::EX_SECURITY);
+        // Report only this offline Binder service's liveness.
+        *alive = true;
+        return Status::ok();
+    }
+#endif
+
     Status registerUnsolicitedEventListener(const sp<INetdUnsolicitedEventListener>& listener) override {
         auto* ipc = IPCThreadState::self();
         const auto uid = ipc->getCallingUid();
         const auto pid = ipc->getCallingPid();
-        if (uid != 1000 || pid <= 1) return Status::fromExceptionCode(Status::EX_SECURITY);
+        if (!cm17::CanRegisterNetdListener(uid, pid)) return Status::fromExceptionCode(Status::EX_SECURITY);
         if (!listener) return Status::fromExceptionCode(Status::EX_NULL_POINTER);
         const auto object = IInterface::asBinder(listener);
         if (!object || !object->remoteBinder() || object->pingBinder() != OK ||
@@ -98,10 +114,19 @@ static int check(const sp<os::IServiceManager>& sm) {
         return 6;
     auto callback = sp<net::INetdUnsolicitedEventListenerDelegator>::make(
             sp<net::INetdUnsolicitedEventListenerDefault>::make());
-    if (getuid() != 1000) {
+    const auto uid = getuid();
+    const auto pid = getpid();
+#ifdef CM17_OFFLINE_DNS
+    bool alive = false;
+    const auto liveness = api->isAlive(&alive);
+    const bool livenessAllowed = cm17::CanReadOfflineNetdStatus(uid, pid);
+    if (livenessAllowed ? (!liveness.isOk() || !alive)
+                        : (liveness.exceptionCode() != Status::EX_SECURITY || alive)) return 26;
+#endif
+    if (!cm17::CanRegisterNetdListener(uid, pid)) {
         if (api->registerUnsolicitedEventListener(callback).exceptionCode() != Status::EX_SECURITY)
             return 7;
-        printf("denied uid=%u pid=%d\n", getuid(), getpid());
+        printf("denied uid=%u pid=%d\n", uid, pid);
         return 0;
     }
     if (api->registerUnsolicitedEventListener(nullptr).exceptionCode() != Status::EX_NULL_POINTER)
@@ -109,6 +134,9 @@ static int check(const sp<os::IServiceManager>& sm) {
     unsigned unsupported = 0;
     for (uint32_t code = IBinder::FIRST_CALL_TRANSACTION; code <= kLast; ++code) {
         if (code == kRegister) continue;
+#ifdef CM17_OFFLINE_DNS
+        if (code == kIsAlive) continue;
+#endif
         Parcel request, reply;
         Status status;
         if (request.writeInterfaceToken(INetd::descriptor) != OK ||
@@ -120,13 +148,13 @@ static int check(const sp<os::IServiceManager>& sm) {
     if (api->interfaceGetList(&interfaces).exceptionCode() != Status::EX_UNSUPPORTED_OPERATION ||
         !interfaces.empty()) return 10;
     if (!api->registerUnsolicitedEventListener(callback).isOk()) return 11;
-    printf("registered uid=1000 pid=%d version=%d unsupported=%u\n", getpid(), INetd::VERSION, unsupported);
+    printf("registered uid=%u pid=%d version=%d unsupported=%u\n", uid, pid, INetd::VERSION, unsupported);
     fflush(stdout);
     // Hold the callback through an independent observation of the live registration.
     if (getchar() != 'y') return 12;
     // r2 keys its listener map by proxy, not by the remote Binder identity.
     if (!api->registerUnsolicitedEventListener(callback).isOk()) return 16;
-    printf("repeated uid=1000 pid=%d\n", getpid());
+    printf("repeated uid=%u pid=%d\n", uid, pid);
     fflush(stdout);
     return getchar() == 'z' ? 0 : 17;
 }
