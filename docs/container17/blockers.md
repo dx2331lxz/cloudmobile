@@ -4,9 +4,9 @@
 
 ## 2026-12-20 更新
 
-**M1-03 的整机主验收已在 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 通过。** 现行配额（合计 2 核、1 GiB、512 个任务）下，空白数据 63 秒到 Launcher3，215/216 秒复拍；峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、限额事件 0；OOM 与 kill 0。五进程身份、首末网络管理存活、netd 与 dnsresolver 同属 PID 368、四项 Framework 服务归原 SystemServer 566、用户 0 解锁与 Keystore allow=1 都通过；`boot.log` 应用致命异常 0。
+**M1-03 的整机主验收已在 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 通过。** 现行配额（合计 2 核、1 GiB、512 个任务）下，空白数据 63 秒到 Launcher3，215/216 秒复拍；峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、限额事件 0；OOM 与 kill 0。五进程身份、首末网络管理存活、netd 与 dnsresolver 同属 PID 368、四项 Framework 服务归原 SystemServer 566、用户 0 解锁与 Keystore allow=1 都通过；`boot.log` 的 Java `FATAL EXCEPTION` 为 0；另有 1 次 `com.android.shell` native `JNI FatalError`（见下）。
 
-本轮为空白一次性实例停用了 12 个非必需包：6 个承载 9 个 `PRE_BOOT_COMPLETED` 接收者的包和 `photopicker`（共 7 个）在 `sys.boot_completed` 15 秒后恢复；`com.android.inputmethod.latin`、`com.android.cellbroadcastreceiver`、`com.android.nfc`、`android.ext.services`、`com.android.keychain` 保持停用。`libbinder` 显式 Binder 线程上限降到 4；`app_queries.h` 放行了已核对身份的 `activity`、`uri_grants`、`device_lock`、`device_policy` 查询及 UID 1027、2000 的单包身份。因此这次通过不代表完整应用集。
+本轮为空白一次性实例停用了 12 个非必需包：6 个承载 9 个 `PRE_BOOT_COMPLETED` 接收者的包和 `photopicker`（共 7 个）在 `sys.boot_completed` 15 秒后恢复；`com.android.inputmethod.latin`、`com.android.cellbroadcastreceiver`、`com.android.nfc`、`android.ext.services`、`com.android.keychain` 保持停用。`libbinder` 显式 Binder 线程上限降到 4；`app_queries.h` 放行了已核对身份的 `activity`、`uri_grants`、`device_lock`、`device_policy` 查询；另列了 UID 1027、2000 的单包条目，但实际 UID 门只路由 1001、1068、1073，未验证。因此这次通过不代表完整应用集。
 
 仍待收尾的事项：
 
@@ -15,7 +15,7 @@
 - **M1-11** 同一镜像两份空白数据重复 07、08 并复验 09、10 未做；I11m 与 I11o 是不同候选。
 - **M1-01** 共享 Linux 上另一版离线 DNS 诊断库的运行时路径仍未验收。
 - **完整应用集** 非必需组件与 `com.android.contacts`、`com.android.providers.media.module` 的完整功能结果尚未逐项复测；快速搜索、联系人和 `android.process.media` 已在本轮启动，未观察到 Java 致命异常。
-- **com.android.shell** I11o 的 `boot.log` 有 1 次 native `JNI FatalError`（`capset` EPERM）SIGABRT，随后 attach 失败并按 start timeout 回收；I11j、I11m 也有同样两条记录。它不影响 `--check` 判据，但说明“应用致命异常 0”只覆盖 Java 层。
+- **com.android.shell** I11o 的 `boot.log` 有 1 次 native `JNI FatalError`（`capset` EPERM）SIGABRT，随后 attach 失败并按 start timeout 回收；I11j、I11m 也有同样两条记录。它不影响 `--check` 判据；所以“致命异常 0”只覆盖 Java 层。
 - **UID 1027、2000** `app_queries.h` 已列单包条目，但 I11o 实际运行的 `ServiceManager.cpp` UID 门只路由 1001、1068、1073，未验证这两项。
 
 上段是裁剪配置下的单次通过。下表保留到 2026-12-19 的分项证据和排查线索；当前状态以上段为准。

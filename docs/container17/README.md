@@ -2,7 +2,7 @@
 
 **2026-12-20 · M1 离线桌面 · 系统服务就绪与离线桌面验收通过（空白实例裁剪配置）**
 
-**当前步骤（2026-12-20 19:55）** 整机主检查已在 I11o 通过。独立审查对 `ec81f9c` 提出阻断（`bindingQuery` 缺三项服务）和若干口径问题；修复已落在工作区并重跑主机检查（299 项中 296 通过）。下一步：提交修复、请独立审查复审最新提交，再同步 Issue #8 正文与 PR，取得负责人对最终 SHA 的确认。
+**当前步骤（2026-12-20 20:05）** 整机主检查已在 I11o 通过。审查阻断（`bindingQuery` 缺三项服务）已在 `71b161a` 修复，独立审查复审认为该提交可合并；对最终测试状态的 `tools/check.py --lint` 为 299 项中 296 通过、3 项跳过（`host-check-i11o-final2.log`）。下一步：同步 Issue #8 正文与草稿 PR，等待负责人明确确认最终提交 SHA。
 
 
 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 在现行配额（合计 2 核、1 GiB、512 个任务）下，用独立空白数据和断网副本完成一次 `--check`：63 秒自动到达 Launcher3，215/216 秒复拍；主实例峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、内存限额事件 0，无 OOM 或 kill。两次 720×1280 截图、首末网络管理存活、五个原进程身份、用户 0 解锁与 Keystore 派生通知 allow=1 均通过。netd 与 dnsresolver 同属 PID 368；activity、network_management、netstats、connectivity 归原 SystemServer 566；`CM17Net listeners=4`。`boot.log` 的 Java `FATAL EXCEPTION` 为 0；另有 1 次 `com.android.shell`（2000）的 native `JNI FatalError`（`capset` EPERM）SIGABRT，随后 attach 失败、按 start timeout 回收。
