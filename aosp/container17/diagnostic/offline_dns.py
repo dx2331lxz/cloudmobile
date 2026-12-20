@@ -98,7 +98,8 @@ static bool AuditBootQuery(uid_t uid, pid_t pid, const std::string& name,
     const bool apex = query == BootQuery::Apex;
     const bool bindingQuery = find && published && pid > 1 && pkg.empty() &&
             (name == "activity" || name == "permission_checker" || name == "appwidget" ||
-             name == "overlay" || (uid == 1073 && cm17::NetworkBootService(name)));
+             name == "overlay" || name == "device_lock" || name == "device_policy" ||
+             name == "uri_grants" || (uid == 1073 && cm17::NetworkBootService(name)));
     const auto binding = bindingQuery
             ? cm17::CurrentBootBindingIdentity(uid) : cm17::BootBinding{};
     const bool bindingAllowed = binding.allows(name);
@@ -137,9 +138,7 @@ def app_lookup(source):
         raise ValueError("Unexpected direct Binder lookup")
     return source.replace(old, """    if (UsingContainerUidPolicy() &&
         ((ctx.uid >= 10000 && ctx.uid <= 19999) ||
-         (name == "activity" &&
-          (ctx.uid == 1001 || ctx.uid == 1027 || ctx.uid == 1068 || ctx.uid == 1073 ||
-           ctx.uid == 2000)) ||
+         (name == "activity" && (ctx.uid == 1001 || ctx.uid == 1068 || ctx.uid == 1073)) ||
          (ctx.uid == 1073 && cm17::NetworkBootService(name)))) {
         if (!android::FindBootService(ctx.uid, ctx.debugPid, name, out != nullptr)) {
             return os::ServiceWithMetadata();

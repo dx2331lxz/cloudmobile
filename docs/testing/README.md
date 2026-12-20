@@ -64,7 +64,7 @@
 
 快捷方式位图等待另有[独立 r2 JVM 对照](../container17/progress.md#2026-12-17--m1-03-服务就绪与应用绑定)。原版和候选各通过 12 项行为测试，未计入公开合计。Android 安装态和任务余量单列验收。
 
-2026-12-20 的 I11o 主机检查：指定 JDK 17、项目 LLVM 与已核实的 r2 网络管理源码后，Python 299 项中 296 项通过，3 项缺私有应用库跳过；Debug 和 sanitizers 各 2 项 CTest 通过。同轮更新了 `app_queries.h` 的单包名单、UID 1027/2000 身份和 `uri_grants`/`device_lock`/`device_policy` 查询，`test_nas_boot_bind.py` 15 项通过。整机结果见[进度台账](../container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
+2026-12-20 的 I11o 主机检查：指定 JDK 17、项目 LLVM 与已核实的 r2 网络管理源码后，Python 299 项中 296 项通过，3 项缺私有应用库跳过；Debug 和 sanitizers 各 2 项 CTest 通过。同轮更新了 `app_queries.h` 的单包名单、UID 1027/2000 身份和 `uri_grants`/`device_lock`/`device_policy` 查询；`test_nas_boot_bind.py` 15 项通过，并新增这三项服务的已发布正例、未发布拒绝和未知包拒绝断言。`offline_dns.py` 的 `bindingQuery` 已与 I11m 构建脚本对齐。UID 1027/2000 的单包条目只在 `app_queries.h` 中，I11o 实际运行的 UID 门未路由这两项。整机结果见[进度台账](../container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
 
 ### 公开模式
 

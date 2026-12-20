@@ -560,6 +560,18 @@ int main() {
                              "com.android.networkstack.tethering"}));
     assert(!android::lookup(10431, "netd"));
     assert(!android::lookup(10431, "dnsresolver"));
+    for (const auto& group : bindings()) {
+        if (group.uid < 10000 || group.uid > 19999) continue;
+        publish(snapshot(group.uid, group.packages));
+        for (const auto& service : {"device_lock", "device_policy", "uri_grants"}) {
+            assert(android::lookup(group.uid, service));
+            assert(!android::lookup(group.uid, service, false));
+        }
+    }
+    publish(snapshot(10123, {"com.example.other"}));
+    for (const auto& service : {"device_lock", "device_policy", "uri_grants"}) {
+        assert(!android::lookup(10123, service));
+    }
     close(android::cm17_audit);
 }
 ''', sanitize=True)
@@ -660,18 +672,6 @@ int main() {
     publish(snapshot(1068, {"com.android.se"}));
     expectActivityBinding(1068);
     assert(cm17::CurrentBootBindingIdentity(1068).audit == "single[com.android.se]");
-    publish(snapshot(1027, {"com.android.nfc"}));
-    expectActivityBinding(1027);
-    assert(cm17::CurrentBootBindingIdentity(1027).audit == "single[com.android.nfc]");
-    publish(snapshot(2000, {"com.android.shell"}));
-    expectActivityBinding(2000);
-    assert(cm17::CurrentBootBindingIdentity(2000).audit == "single[com.android.shell]");
-    for (uid_t uid : {1027, 2000}) {
-        publish(snapshot(uid, {"com.android.se"}));
-        assert(!android::lookup(uid, "activity"));
-        publish(snapshot(uid, {"com.android.nfc", "com.android.shell"}));
-        assert(!android::lookup(uid, "activity"));
-    }
     for (uid_t uid : {1001, 1073, 9999, 10000, 10431, 20000, 99000, 110123}) {
         const auto data = snapshot(uid, {"com.android.se"});
         publish(data);

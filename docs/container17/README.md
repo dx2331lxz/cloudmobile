@@ -1,10 +1,13 @@
 # Android 17 容器化进度
 
-**2026-12-20 · M1 离线桌面 · 系统服务就绪与离线桌面验收通过**
+**2026-12-20 · M1 离线桌面 · 系统服务就绪与离线桌面验收通过（空白实例裁剪配置）**
 
-[I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 在现行配额（合计 2 核、1 GiB、512 个任务）下，用独立空白数据和断网副本完成一次 `--check`：63 秒自动到达 Launcher3，215/216 秒复拍；主实例峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、内存限额事件 0，无 OOM 或 kill。两次 720×1280 截图、首末网络管理存活、五个原进程身份、用户 0 解锁与 Keystore 派生通知 allow=1 均通过。netd 与 dnsresolver 同属 PID 368；activity、network_management、netstats、connectivity 归原 SystemServer 566；`CM17Net listeners=4`；`boot.log` 应用致命异常 0。
+**当前步骤（2026-12-20 19:55）** 整机主检查已在 I11o 通过。独立审查对 `ec81f9c` 提出阻断（`bindingQuery` 缺三项服务）和若干口径问题；修复已落在工作区并重跑主机检查（299 项中 296 通过）。下一步：提交修复、请独立审查复审最新提交，再同步 Issue #8 正文与 PR，取得负责人对最终 SHA 的确认。
 
-这轮为空白一次性实例做了启动负载裁剪：先停用 7 个 `PRE_BOOT_COMPLETED` 接收者所在包和相册选择器、输入法、legacy 小区广播、NFC、扩展服务、Keychain，共 12 个包；其中 7 个在 `sys.boot_completed` 15 秒后恢复，其余 5 个保持停用。`libbinder` 显式 Binder 线程上限收至 4；`app_queries.h` 放行了空白启动期间已核对身份的已发布服务查询，包括多个 boot receiver 的 `activity`、`uri_grants`、`device_lock`、`device_policy`，以及 UID 1027、2000 的单包绑定。因此 I11o 只覆盖这次空白断网实例，不代表完整应用集、M1-10 正式控制台交互或重复稳定性。
+
+[I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 在现行配额（合计 2 核、1 GiB、512 个任务）下，用独立空白数据和断网副本完成一次 `--check`：63 秒自动到达 Launcher3，215/216 秒复拍；主实例峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、内存限额事件 0，无 OOM 或 kill。两次 720×1280 截图、首末网络管理存活、五个原进程身份、用户 0 解锁与 Keystore 派生通知 allow=1 均通过。netd 与 dnsresolver 同属 PID 368；activity、network_management、netstats、connectivity 归原 SystemServer 566；`CM17Net listeners=4`。`boot.log` 的 Java `FATAL EXCEPTION` 为 0；另有 1 次 `com.android.shell`（2000）的 native `JNI FatalError`（`capset` EPERM）SIGABRT，随后 attach 失败、按 start timeout 回收。
+
+这轮为空白一次性实例做了启动负载裁剪：先停用 6 个承载 9 个 `PRE_BOOT_COMPLETED` 接收者的包和相册选择器，加输入法、legacy 小区广播、NFC、扩展服务、Keychain，共 12 个包；其中 7 个在 `sys.boot_completed` 15 秒后恢复，其余 5 个保持停用。`libbinder` 显式 Binder 线程上限收至 4；`app_queries.h` 放行了空白启动期间已核对身份的已发布服务查询，包括多个 boot receiver 的 `activity`、`uri_grants`、`device_lock`、`device_policy`。`app_queries.h` 里另列了 UID 1027、2000 的单包条目，但 I11o 实际运行的 `ServiceManager.cpp` 的 UID 门只路由 1001、1068、1073，这两项没有整机证据。因此 I11o 只覆盖这次空白断网实例和裁剪后的启动负载，不代表完整应用集、M1-10 正式控制台交互或重复稳定性。
 
 此前 I10c 至 I11f 的过程见[台账](progress.md#2026-12-18-至-12-19--m1-03-服务就绪与应用绑定)。I11f 仍以 504 个任务、3 次任务限额事件和原 SystemServer 退出结束。
 
