@@ -21,6 +21,13 @@ LOG = """12-16 03:00:00.001   226   226 I Zygote  : System server process 281 ha
 """
 
 
+EVENTS = """12-16 03:00:10.012   281   312 I am_proc_start: [0,329,10069,com.android.systemui,service,foo]
+12-16 03:00:10.987   281   314 I am_proc_bound: [0,329,com.android.systemui]
+12-16 03:00:11.123   281   312 I am_proc_start: [0,356,10070,com.android.launcher3,service,bar]
+12-16 03:00:11.999   281   314 I am_proc_bound: [0,356,com.android.launcher3]
+"""
+
+
 class NasEvidenceTests(unittest.TestCase):
     def test_original_five_processes_only(self):
         evidence.check_starts(KMSG, LOG)
@@ -36,6 +43,28 @@ class NasEvidenceTests(unittest.TestCase):
                         LOG.replace("u0a70", "u10a70"), LOG.replace("329:", "481:")):
             with self.assertRaises(ValueError):
                 evidence.check_starts(KMSG, changed)
+
+    def test_bindings_require_matching_server_user_pid_and_name(self):
+        self.assertEqual(evidence.check_bindings(KMSG, LOG, EVENTS), 2)
+        lines = EVENTS.splitlines(keepends=True)
+        for events in ("", EVENTS + lines[0], EVENTS + lines[1], "".join(lines[2:]),
+                       lines[1] + lines[0] + "".join(lines[2:]), EVENTS.replace("281   314", "280   314"),
+                       EVENTS.replace("[0,", "[1,"), EVENTS.replace("329,", "334,"),
+                       EVENTS.replace("systemui", "system"), EVENTS.replace("bound", "start_timeout"),
+                       EVENTS + lines[1].replace("am_proc_bound", "am_crash")):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                evidence.check_bindings(KMSG, LOG, events)
+        for line in lines:
+            with self.assertRaises(ValueError):
+                evidence.check_bindings(KMSG, LOG, EVENTS.replace(line, ""))
+
+    def test_bindings_check_each_restart_and_reject_missing_logs(self):
+        log = LOG + LOG.splitlines(keepends=True)[1].replace("329:", "485:")
+        events = EVENTS + EVENTS.split("12-16 03:00:11", 1)[0].replace("329,", "485,")
+        self.assertEqual(evidence.check_bindings(KMSG, log, events), 3)
+        for missing in (LOG, "", log + log):
+            with self.assertRaises(ValueError):
+                evidence.check_bindings(KMSG, missing, events)
 
     def test_capture_rejects_blank_and_truncated_frames(self):
         black = b"\0\0\0\xff" * (720 * 1280)

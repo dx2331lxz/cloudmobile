@@ -19,6 +19,9 @@ bash "$desktop/run.sh" "$image"
 - 每次由同一镜像的工具副本保持 BinderFS。Android 只得到本次三个设备。应用、框架和 APEX 的只读卷通过 Docker 从镜像填充。宿主核对私有挂载、资源、子组和压力文件的身份后，写入本次只读挂载的启动参数。命名空间链接、设备号与 inode 查询须成功且返回有效值，读取失败时不交付启动参数。脚本无需 AOSP 源码或外部 Android 二进制。
 - 首次唤醒后，若窗口管理器再次熄屏，启动器仅在首次上滑请求前允许一次额外唤醒。系统 UID 两次检查用户 0 已解锁、设备未锁定、Launcher3 为前台应用、电源处于 Asleep 或 Dozing 且屏幕明确关闭。熄屏时焦点记录必须唯一，仅接受空窗口、通知栏或 Launcher3。重试和上滑共用同一轮确认流程，执行方核对双 Zygote、SystemServer、SystemUI、Launcher3 的 PID 和启动时刻。唤醒回执不会触发上滑，进入桌面后也不再自动输入。
 - PID 1 通过 [desktop.rc](desktop.rc) 和 [boot.sh](boot.sh) 启动各服务。启动器不写入开机完成或退出动画标志。[welcome.sh](welcome.sh) 仅在新实例的用户 0 解锁、Launcher3 为前台应用、屏幕亮起、系统报告设备未锁定且通知栏占据焦点时请求上滑。启动期间最多三次，每次都等待上一次回执，给界面两秒响应并重新核对条件。首次唤醒前先核对五个原进程。执行方收到请求后先核对原进程，再由系统用户复查前台和窗口，收到有效回执后再次核对原进程。复核结束时，距请求超过 2 秒或距确认超过 250 毫秒就跳过。采样与输入之间仍有短暂间隔。确认进入桌面后不再注入输入。临时用户的屏幕超时设为 30 分钟，未改凭据策略。
+- 本分支的空白离线实例在启动双 Zygote 前将普通广播队列上限设为 1，额外紧急队列设为 0，并读回两项设置。紧急广播仍可使用普通队列。并发减少可能增加派发延迟。下方 PR #9 归档镜像沿用原有并发设置。
+- 本分支的 [Zygote 启动程序](zygote_pages.c)只接受两套既定服务参数。在原进程内禁用透明大页并读回，再执行对应的 app_process。启动时要求双 Zygote 和 SystemServer 的 `THP_enabled` 均为 0。这项进程级策略不改变宿主设置，可能增加页表和地址转换开销。PR #9 归档镜像需用当时的启动器复现历史结果。
+- 在同一阶段设置并读回 `dalvik.vm.foreground-heap-growth-multiplier=0.1`。r2 ART 将前台增长系数由 3.0 调为 1.1，减少 GC 后允许的增长余量，可能增加 GC 频率。
 - 空白实例在 `sys.boot_completed` 前停用 12 个包。停包结束时开机完成属性须仍为空。开机完成至少 15 秒后，依次恢复 documentsui、managedprovisioning、providers.calendar、settings 和 providers.contacts。待动画停止、系统用户确认 Launcher3 在前台（`cm17.desktop.focus=launcher`）且五个原进程身份一致，再依次启用 providers.media.module 和 photopicker。末包通过余量检查后再核对原进程，随后设置屏幕超时并唤醒。此时仍需等到 `cm17.desktop.focus=home` 才能确认进入桌面。
 - 启停命令须成功，并按用户 0 的清单精确回读包名。启用前再次确认该包仍停用。另 5 个包 inputmethod.latin、cellbroadcastreceiver、nfc、android.ext.services、keychain 在本实例保持停用。该配置不覆盖输入法、NFC、正式控制台交互或完整应用集。
 - 首批恢复限时 60 秒。两批的每次余量等待均限时 30 秒。每包前及每批末包后连续两次读取主 cgroup，间隔 1 秒，要求任务限额事件为零并至少剩余 32 个名额。联系人提供者启动前预留 50 个，依据是 I11r/s 触限时均观察到 acore 新增 18 个线程。启用前还会复查时限和余量。采样只能降低并发风险。整轮还要核对主辅 cgroup 的最终计数。
@@ -34,11 +37,15 @@ bash "$desktop/run.sh" "$image" --check
 
 检查模式在自动进入桌面后继续观察 150 秒，两次截屏，核对 Docker 健康状态后回收。两次均检查 720×1280 原始帧的格式、长度、中央区域不透明且存在颜色变化，原样无损封装为 PNG。中央区域去掉上下各 100 行，至少一个色彩通道含 16 种不同值，至少一个通道中有 1% 以上的像素达到 48/255。该检查能排除黑屏，桌面身份由窗口和进程判据确定。日志、属性和截图仅留在当前私有工作目录，不能提交到 Git。复核 [实验记录](../../../docs/container17/progress.md#nas-离线集成镜像) 和 [已知限制](../../../docs/container17/blockers.md)。
 
+本分支的 `--check` 在两次截图前检查 activity、network_management、netstats、connectivity 均归原 SystemServer，netd 与 dnsresolver 同属一个存活的离线进程，且两次身份一致。最后将 ActivityManager 的启动日志与原 SystemServer 的用户 0 启动、绑定事件逐进程比对。检查覆盖实际启动的进程，不主动启动其他应用。
+
+本分支的 `--check` 要求主辅两组最终 `pids.events` 的 `max`、`memory.events` 的 `max`、`oom`、`oom_kill` 均唯一且为零。即使没有发生 OOM，内存触限也会导致验收失败。下方 PR #9 配套启动器仍须手动核对内存 `max`。
+
 检查模式在主动回收前再次核验 Docker 中 Android 的运行状态、进程、健康结果、辅助容器及私有 cgroup，回收完成后才输出通过。检查模式等待桌面时，在宿主侧定期采样主实例的任务、内存峰值及限额和 OOM 计数。如果主 cgroup 提前消失，启动器会报告该组最近一次完整采样，并注明缺少最终读数。缺少证据时检查失败并继续有序回收。普通模式保留容器的非零退出码，回收失败另行报告。若宿主中断或删除状态不明，启动器会尽量保留依赖及工作目录，按输出的完整 `run=` 值筛选 `cloudmobile.run` 标签，核对容器、挂载和卷的归属。先回收本轮 Android 副本，确认容器和私有 cgroup 已消失后再回收持有 BinderFS 的工具副本，最后清理本次临时卷及管道，核对读取进程已退出。保留旧镜像。回退时使用旧版镜像和配套脚本重新建立测试实例。
 
 ## 复建镜像
 
-构建基于可信私有输入。Git 不含 Android 二进制、测试数据或原始日志。使用 Python 3.11 及以上版本，从包含以下三个固定文件的目录构建，输出放在新的私有工作目录。
+构建基于可信私有输入。Git 不含 Android 二进制、测试数据或原始日志。使用 Python 3.11 及以上版本，封装阶段还需 Linux x86_64 的静态 C 编译器（默认 `cc`，可用 `CC` 指定可执行文件）和 GNU tar、sed。[安装脚本](install_zygote.sh)核对两份原始 Zygote 服务摘要，只在原命令前插入进程级设置程序。原始构建从包含以下三个固定文件的目录构建，输出放在新的私有工作目录。
 
 1. `base.tar` 来自未启动的 r2 原始四分区镜像的 Docker 导出。
 2. `inputs.tar` 是 J52a 暂存结果中按 [文件映射](paths.txt) 选取的目录和文件，外加旧服务包。合成时跳过旧服务包，整体替换原 init 服务目录，保留全局 libselinux 与 libbinder。私有 Binder 库只用于隔离的 keystore2。
@@ -53,7 +60,7 @@ runtime=$(docker import --platform linux/amd64 --change 'ENTRYPOINT ["/init"]' \
 image=$(bash "$desktop/build.sh" "$runtime")
 ```
 
-[合成工具](assemble.py) 锁定三份输入的完整摘要。[构建脚本](build.sh) 核验运行层并只向从未启动的副本复制入口和健康检查。新镜像使用独立 ID。修改任一输入后需重新核验来源、导出、进程身份和冷启动。
+[合成工具](assemble.py) 锁定三份输入的完整摘要。[构建脚本](build.sh) 核验运行层并只在从未启动的副本安装入口、双 Zygote 启动程序和健康检查。新镜像使用独立 ID。修改任一输入后需重新核验来源、导出、进程身份和冷启动。
 
 ## 从私有镜像仓库恢复桌面
 

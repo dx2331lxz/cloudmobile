@@ -65,6 +65,30 @@ class NasBootTests(unittest.TestCase):
             calls = (root / "calls").read_text().splitlines()
             return result, calls, record.read_text() if record.exists() else None
 
+    def test_boot_resource_limits_are_checked_before_zygote(self):
+        source = BOOT.read_text().split("start_service zygote_secondary", 1)[0]
+        prefix = "persist.sys.activity_manager_native_boot.bcast_"
+        keys = [prefix + key for key in ("max_running_process_queues",
+                                         "extra_running_urgent_process_queues")]
+        keys.append("dalvik.vm.foreground-heap-growth-multiplier")
+        settings = "\n".join(line for line in source.splitlines()
+                             if line.startswith(("setprop ", "prop ")) and line.split()[1] in keys)
+        stubs = r"""
+setprop() { echo "$2" > "$1"; }
+getprop() {
+    read -r value < "$1"
+    if [ "$1" = "$MISMATCH" ]; then echo 2; else echo "$value"; fi
+}
+"""
+        for mismatch in ("", *keys):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(["/bin/bash", "-eu", "-c", self.helpers + stubs + settings],
+                                        cwd=tmp, env={"MISMATCH": mismatch}, timeout=3)
+                self.assertEqual(result.returncode, int(bool(mismatch)))
+                if not mismatch:
+                    self.assertEqual([(Path(tmp) / key).read_text().strip()
+                                      for key in keys if (Path(tmp) / key).exists()], ["1", "0", "0.1"])
+
     def test_restore_needs_headroom_before_enabling_packages(self):
         source = BOOT.read_text()
         block = re.search(r"^restore_ready\(\) \{\n.*?^\}$", source, re.M | re.S)

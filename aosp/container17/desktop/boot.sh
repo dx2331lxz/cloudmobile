@@ -136,7 +136,12 @@ mkdir -m 0551 /data/vendor_ce
 setprop dalvik.vm.extra-opts '-XX:ParallelGCThreads=1 -Dkotlinx.coroutines.scheduler.core.pool.size=1'
 setprop dalvik.vm.perfetto_hprof false
 prop dalvik.vm.perfetto_hprof false
-setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 2
+# Limit concurrent receiver starts on the blank, offline desktop. The r2
+# scheduler reserves an extra urgent queue in addition to the normal limit.
+setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 1
+setprop persist.sys.activity_manager_native_boot.bcast_extra_running_urgent_process_queues 0
+prop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 1
+prop persist.sys.activity_manager_native_boot.bcast_extra_running_urgent_process_queues 0
 # r2 frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk
 setprop dalvik.vm.heapstartsize 8m
 setprop dalvik.vm.heapgrowthlimit 96m
@@ -144,6 +149,9 @@ setprop dalvik.vm.heapsize 256m
 setprop dalvik.vm.heaptargetutilization 0.75
 setprop dalvik.vm.heapminfree 512k
 setprop dalvik.vm.heapmaxfree 8m
+# r2 ART adds 1.0 to this option when calculating foreground GC headroom.
+setprop dalvik.vm.foreground-heap-growth-multiplier 0.1
+prop dalvik.vm.foreground-heap-growth-multiplier 0.1
 setprop ro.zygote.disable_gl_preload true
 setprop cm17.test.art start
 wait_for 30 test -d /dev/cm17-classpath-ready
@@ -197,6 +205,11 @@ remember zygote64 45
 primary=$(cut -d: -f1 "$state/zygote64")
 remember system_server 60
 server=$(cut -d: -f1 "$state/system_server")
+# The page policy must survive both exec and the SystemServer fork.
+for pid in "$secondary" "$primary" "$server"; do
+    expect 0 awk '$1=="THP_enabled:" {print $2}' "/proc/$pid/status"
+done
+echo 'cm17-desktop Zygote and SystemServer THP disabled'
 phase=system_server
 wait_for 85 owner display
 expect "$primary" awk '/^PPid:/{print $2}' /proc/"$server"/status

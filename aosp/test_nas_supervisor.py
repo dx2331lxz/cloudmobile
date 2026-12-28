@@ -101,7 +101,7 @@ expect "$group_id" inside stat -Lc %d:%i fixture
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, int(bool(fail)), result.stderr)
 
-    def simulate(self, fail="", status="0", *, check=False, boot=""):
+    def simulate(self, fail="", status="0", *, check=False, boot="", counters=""):
         source = RUN.read_text()
         cleanup = source[source.index("expect() {"):source.index("here=$(")]
         cleanup += source[source.index("check_limits() {"):source.index("trap cleanup EXIT")]
@@ -125,18 +125,19 @@ for dir in android holder; do
     echo 8 > "$dir/pids.max"
     echo 8192 > "$dir/memory.peak"
     echo 'max 0' > "$dir/pids.events"
-    printf 'oom 0\noom_kill 0\n' > "$dir/memory.events"
+    printf 'low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n' > "$dir/memory.events"
 done
-""" + boot + """
+""" + boot + counters + """
 if [[ $FAIL == vanished ]]; then mv android gone; fi
-exit 0
+exit "$RESULT"
 """
             script = STUB + cleanup + "\ntrap cleanup EXIT\n" + foreground
             result = subprocess.run(["/bin/bash", "-c", script], cwd=root, capture_output=True,
                                     env={"PATH": "/usr/bin:/bin", "FAIL": fail, "RESULT": status},
                                     text=True, timeout=5)
             if check:
-                self.assertEqual("PASS automatic desktop" in result.stdout, not fail, result.stderr)
+                self.assertEqual("PASS automatic desktop" in result.stdout,
+                                 not fail and status == "0", result.stderr)
                 if fail in ("query", "stopped"):
                     self.assertIn("Missing final Android liveness or cgroup evidence", result.stderr)
                 if boot:
@@ -173,6 +174,24 @@ exit 0
             with self.subTest(failure=failure):
                 self.assertEqual(self.simulate(fail=failure, check=True),
                                  (int(bool(failure)), ["android", "holder", "volume"]))
+
+    def test_final_counters_required_for_both_groups(self):
+        for group in ("android", "holder"):
+            for field, values in (
+                    ("pids", ("max 1", "", "max 0\nmax 1")),
+                    ("memory", ("max 291\noom 0\noom_kill 0", "oom 0\noom_kill 0",
+                                "max 0\noom 1\noom_kill 0", "max 0\noom 0",
+                                "max 0\noom 0\noom_kill 1", "max 0\noom 0\noom_kill 0\nmax 1"))):
+                for value in values:
+                    with self.subTest(group=group, field=field, value=value):
+                        counters = f"echo '{value}' > {group}/{field}.events\n"
+                        self.assertEqual(self.simulate("events", check=True, counters=counters),
+                                         (1, ["android", "holder", "volume"]))
+
+    def test_resource_failure_preserves_existing_error(self):
+        counters = "printf 'max 1\\noom 0\\noom_kill 0\\n' > holder/memory.events\n"
+        self.assertEqual(self.simulate("events", status="37", check=True, counters=counters),
+                         (37, ["android", "holder", "volume"]))
 
     def test_disappearing_cgroup_keeps_only_the_last_complete_boot_sample(self):
         source = RUN.read_text()

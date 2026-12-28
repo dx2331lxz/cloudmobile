@@ -105,10 +105,22 @@ events() {
     local dir=$1 tasks memory limit
     tasks=$(cat "$dir/pids.peak") && memory=$(cat "$dir/memory.peak") && limit=$(cat "$dir/pids.max") || return 1
     echo "$2 peak tasks=$tasks memory=$memory"
-    cat "$dir/pids.events" "$dir/memory.events" &&
-        [[ $tasks =~ ^[1-9][0-9]*$ && $memory =~ ^[1-9][0-9]*$ && $limit =~ ^[0-9]+$ && $tasks -le $limit ]] &&
-        grep -qx 'max 0' "$dir/pids.events" && grep -qx 'oom 0' "$dir/memory.events" &&
-        grep -qx 'oom_kill 0' "$dir/memory.events"
+    # Report and validate the same counters before their cgroup disappears.
+    # A max event can occur without an OOM. Require zero for acceptance.
+    awk -v check="$mode" '
+        { print }
+        FILENAME == ARGV[1] {
+            if ($1 == "max") { tasks++; if ($0 != "max 0") bad=1 }
+            next
+        }
+        $1 == "max" { memory++; if ($0 != "max 0") limited=1 }
+        $1 == "oom" { oom++; if ($0 != "oom 0") bad=1 }
+        $1 == "oom_kill" { kill++; if ($0 != "oom_kill 0") bad=1 }
+        END {
+            if (bad || tasks != 1 || oom != 1 || kill != 1) exit 1
+            if (check == "--check" && (memory != 1 || limited)) exit 1
+        }' "$dir/pids.events" "$dir/memory.events" &&
+        [[ $tasks =~ ^[1-9][0-9]*$ && $memory =~ ^[1-9][0-9]*$ && $limit =~ ^[0-9]+$ && $tasks -le $limit ]]
 }
 final_snapshot() {
     [[ $checked == yes && $ready == yes && -d $root && -d $holder_root ]] &&
@@ -157,6 +169,9 @@ cleanup() {
         if [[ $mode == --check && $status != 0 ]]; then
             timeout 8 docker exec --user 0:0 "$ct" /system/bin/logcat -b main -b system -b crash -d \
                 -v threadtime >"$work/failure.log" 2>&1
+            if [[ $ready == yes && ! -s $work/process.events ]]; then
+                process_events >"$work/failure.events" 2>&1
+            fi
         fi
     elif [[ $mode == --check ]]; then
         echo 'Android cgroup disappeared before cleanup' >&2
@@ -347,6 +362,29 @@ desktop() {
     [[ $tasks =~ ^[1-9][0-9]*$ ]]
     echo "elapsed=$((SECONDS-start)) tasks=$tasks"
 }
+process_events() {
+    inside logcat -b events -d -v threadtime -s am_proc_start:I am_proc_bound:I \
+        am_proc_start_timeout:I am_anr:I am_crash:I '*:S'
+}
+check_services() {
+    local sample=$1 server dns ticks service
+    server=$(inside cut -d: -f1 /dev/cm17/system_server)
+    dns=$(inside pidof cm17-offline-dns)
+    [[ $server =~ ^[1-9][0-9]*$ && $dns =~ ^[1-9][0-9]*$ && $server != "$dns" ]]
+    for service in activity network_management netstats connectivity; do
+        expect "$server" inside dumpsys -t 3 --pid "$service"
+    done
+    for service in netd dnsresolver; do
+        expect "$dns" system_user dumpsys -t 3 --pid "$service"
+    done
+    ticks=$(inside awk '{sub(/^.*\) /,""); print $20}' "/proc/$dns/stat")
+    [[ $ticks =~ ^[1-9][0-9]*$ ]]
+    echo "$server $dns $ticks" >"$work/$sample.owners"
+    system_user dumpsys -t 4 network_management >"$work/$sample.network"
+    expect 1 grep -Fxc 'Netd service status: alive' "$work/$sample.network"
+    if [[ $sample == last ]]; then cmp "$work/first.owners" "$work/last.owners"; fi
+    echo "Verified service owners and network management at $sample"
+}
 desktop
 ready=yes
 echo "Desktop ready. Stop with Ctrl+C or docker stop $tag"
@@ -355,7 +393,11 @@ if [[ $mode == --check ]]; then
     [[ $display =~ ^[0-9]+$ ]]
     for n in first last; do
         if [[ $n == last ]]; then sleep 150; desktop; fi
-        system_user screencap -d "$display" | python3 -B "$here/evidence.py" capture >"$work/$n.png"
+        check_services "$n"
+        if ! system_user screencap -d "$display" | python3 -B "$here/evidence.py" capture >"$work/$n.png"; then
+            echo "$n screenshot failed: screencap=${PIPESTATUS[0]} capture=${PIPESTATUS[1]}" >&2
+            exit 1
+        fi
         sha256sum "$work/$n.png"
     done
     expect healthy docker inspect -f '{{.State.Health.Status}}' "$ct"
@@ -363,6 +405,8 @@ if [[ $mode == --check ]]; then
     # Match the locked r2 product build, independently of the live getprop values.
     python3 -B "$here/../../verify.py" container-properties "$work/properties" "$here/product.fingerprint"
     inside logcat -b main -b system -b crash -d -v threadtime >"$work/boot.log"
+    process_events >"$work/process.events"
+    python3 -B "$here/evidence.py" bindings "$work/kmsg" "$work/boot.log" "$work/process.events"
     desktop
     checked=yes
 else

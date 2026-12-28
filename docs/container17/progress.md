@@ -901,3 +901,90 @@ health.sh、live.sh 与 [I12q](#i12q-启动顺序复验) 摘要一致。I12r 主
 | 20:22–20:23 | 对照 I12r、I12s 主辅报告，复算 I12s 的 12 份工作区文件、5 份留存证据摘要，核对焦点、集合 MIME、容器事件及 5,298 行主组采样 | 摘要一致。I12s 采样最高 501 个任务，最终峰值计数为 504，按后者记录。两组最终限额及 OOM 计数均为 0。I12r 同镜像仍保留 1 次任务限额事件 |
 
 交付自查未重新访问 NAS。截图间隔与逐条绑定沿用 [I12s 整机记录](#i12s-整机复验)。测试变更独立复核与最终提交审查仍待完成。
+
+### I12t 仓库入口独立复核
+
+2026-12-28 北京时间，Issue #8，M1-03。NAS 独立 Git 副本的基线为 `0228f2196e2fdb6ddc9673cd973a5e7ef1237e86`，候选为 `27e82f000e4291d41b16aa469e5c07b791aef8e9`。两端与 GitHub 分支一致。直接执行 `bash "$desktop/run.sh" "$image" --check`，入口 SHA-256 为 `3f8d94ff772a6b3ee03ce21296bd0c801f6c858c29a2b52e022aba200ed45a31`。复用 [I12r](#i12r-共享截止时间) 的镜像及配额，独立空白 tmpfs、断网、只读根和私有 cgroup。读回 boot、welcome、health、live 四个脚本与候选逐字节相同。与 I12s 的私有入口相比，仓库入口没有额外的网络快照、健康追踪或 DropBox 元数据观察，也没有运行外部集合探针。
+
+| 北京时间 | 操作及证据 | 恢复与累计次数（完整、集成、分阶段） |
+|---|---|---|
+| 22:14 | Git 差异检查通过，核对镜像 ID、父层和四个脚本，以及 I12s 输入清单 | 只读提取副本未启动且已删除，100、90、37 |
+| 22:14:57–22:16:22 · I12t | 五个进程身份已记录，12 包停用后、首包恢复前退出 1。`boot.sh:262` 拒绝非零任务事件。主峰值 504 个任务、1056964608 字节，任务 max 1、内存 max 291。辅助峰值 6 个任务、9891840 字节，两项 max 均为 0。两组无 OOM 或 kill。PackageInstaller 进程出现一次线程创建 Try again，不能据此单独确定触限原因。未进入唤醒。报告摘要前缀 `7447447b2341` | 主辅容器、卷、BinderFS、cgroup、管道和临时配置均已回收。101、91、37。下一轮只在宿主侧采样，观察触限时段 |
+
+### I12u 同配额复拍
+
+2026-12-28 北京时间 22:17:45–22:22:25。沿用 [I12t](#i12t-仓库入口独立复核) 的候选、入口、镜像与配额，重建独立空白实例。仅在宿主约每 100 毫秒读取主组计数和阶段标记，2,631 条采样。12 包停用后、首包恢复前峰值计数已达 500。此轮没有新增容器内探针。报告摘要前缀 `00e3dd3839ac`。
+
+- 检查模式退出 0。第 113、264、266 秒均为 QuickstepLauncher 前台和用户 0 解锁，任务数 437、416、416。两次 720×1280 截图写入间隔 151.410834666 秒，摘要前缀 `a90302efd0ea`、`a0faaacefba7`，重新核对格式、校验和、透明度与颜色分布通过。七个包均恢复，一次上滑。从 welcome 起点到确认 home 为 17.42 秒，剩余 42.58 秒。
+- zygote、zygote64、SystemServer、SystemUI、Launcher3 的 PID 和启动时刻依次为 `476:174730910`、`534:174731288`、`571:174731594`、`1024:174732982`、`1141:174733075`。属性 `ro.cm17.boot_server` 为 `571:534:174731594`。双开机属性均为 1、动画停止。netd 和 dnsresolver 均由 PID 377 发布，activity 和 network_management 由 571 发布。网络栈登记第 4 个回调。Keystore 通知先拒绝后允许，仅核验布尔结果。未见 Java FATAL、JNI FatalError、ANR 或 DropBox 排队，WebViewUpdateServiceImpl2 和 QuickstepModelDelegate 各有一次非致命空引用。
+- 主峰值 500 个任务、972038144 字节，辅助 6 个任务、7258112 字节。两组任务 max、内存 low/high/max、OOM、OOM kill 和组 kill 均为 0。主辅容器、卷、BinderFS、cgroup、管道、临时配置和宿主采样进程均已回收。累计完整冷启动 102 次、集成 92 次、分阶段 37 轮。
+
+**独立证据边界**　复核 I12s 的私有输入校验表、事件顺序、38 对启动与绑定、两次网络存活、集合 MIME、截图和主辅计数。其 root 查询 dnsresolver 被拒，系统 UID 首末均查得 PID 342，与调用方策略一致。I12u 的仓库入口没有采集对应的两次网络快照、完整绑定事件或集合 MIME，不能把 I12s 的结果移入 I12u。两轮直接执行仓库入口共一次通过，尚不能确认重复稳定性。
+
+### 候选提交的 NAS 主机复核
+
+2026-12-28 北京时间 22:22–22:27，沿用 [I12t](#i12t-仓库入口独立复核) 的两个 Git 修订。在 Android 回收后，使用 NAS 的本地构建镜像 `430451790c5b`，新建断网、无额外能力的 2 核、1 GiB、512 任务测试容器。SDK、设备和应用数据均未挂载。Python 3.11.18、OpenJDK 17.0.19、Clang/LLD/clang-format/clang-tidy 19.1.7、CMake 3.31.6、Ninja 1.12.1。GoogleTest 1.17.0 归档与仓库固定摘要一致。r2 源码取 NAS 参考树的 NetworkManagementService.java，SHA-256 为 `c31ff2a881dc1d9ee9ff9bb0760d523095e56ad5d13b4ea7b244aa9dba1bac9e`。
+
+| 对照 | 原始汇总和判定 |
+|---|---|
+| 干净检出 | `git diff --check origin/main...HEAD`、锁定清单、pip check、clang-format 与 clang-tidy 通过。Debug 和 sanitizers CTest 各 2/2。测试前后候选工作树干净 |
+| 设置 `CM17_NETWORK_READY_SOURCE`，运行 `build/venv/bin/python tools/check.py --lint` | `Ran 323 tests in 76.925s`，`OK (skipped=3)`。320 项通过。原始库差分、展开表和 EGL 完整构建缺私有输入。另跑 DropBox 9/9、r2 网络就绪 11/11，均无跳过 |
+| 取消该变量，同一命令 | `Ran 312 tests in 74.422s`，`OK (skipped=4)`。309 个方法通过，3 个方法缺私有输入。第 4 条是 r2 的 setUpClass 整组跳过，未计入 312 个方法。加 2 项 C++ 即[基础公开通过数](../testing/README.md) 311 |
+| 启动与唤醒 37/37 | 分别在私有临时副本引入重置第二批时限、跳过媒体回读、设置后漏身份检查、漏健康检查后的时限、漏启包或首次唤醒前时限、误读 stat 第 21 或 23 字段，8 份均被检出。第 54–60 秒恢复余量的 7 组对照中，仅第 54 秒恢复能在截止前确认 home，第 57 秒起不唤醒，第 59 秒起不启包 |
+| 最终资源判据 | 直接抽取 [run.sh](../../aosp/container17/desktop/run.sh) 的 events 函数，与基线相同。任务 max、OOM、OOM kill 分别单独置 1 均拒绝。仅内存 max 为 1 或 291 时仍返回 0。零限额验收另查两组完整计数。I12u 均为 0 |
+
+主机编译容器内存峰值 1 GiB、内存 max 1870，任务峰值 36、任务 max 0，未发生 OOM 或 kill。与 Android 两轮分开记录。构建容器和 cgroup 已回收，新增 Android 启动 0 次，累计 102、92、37。Issue #8 开放，看板 Review，PR #9 为草稿，候选的四项远端检查通过。未更新远端。
+
+## 2026-12-29 · Issue #11 冷启动稳定性
+
+### 主辅资源计数回归
+
+北京时间 01:02。在原 NAS 独立目录，基线 `0dfc2493bea712c73760c38c8854d1a96cfd9907`。复核 I12t、I12u 两份报告摘要和停包标记。运行 `python3 -B -m unittest discover -s aosp -p test_nas_supervisor.py -v`，以临时文件和 Docker 替身执行真实回收路径。原入口 10 项中 8 个子用例失败。主辅组各自的内存 max 为 291、缺失、零与非零重复，以及任务 max 冲突时均误报通过。改为对同一份事件读数打印并核验后 10/10 通过，原始错误码与回收顺序保留。无容器、卷或挂载，临时目录已回收，新增启动 0 次，累计完整 102、集成 92、分阶段 37。主机对照未验证 Android 峰值改善。
+
+### 广播队列配置与封装
+
+01:04–01:05，核对锁定 r2 `frameworks/base` 的 `008444ab4b0b846a884dcbe6de97d8d5cd4e7451`。`BroadcastConstants.getMaxRunningQueues` 对普通上限和紧急保留数求和，`BroadcastQueueImpl.updateRunningListLocked` 仅在达到普通上限后允许紧急队列继续进入。I12r 触限前后同一个 13 毫秒样本中主组任务从 500 到 497，峰值从 500 到 504，任务限额由 0 到 1。采到 SystemServer 191、SystemUI 51、Launcher3 36、DeviceLockController 20、Messaging 12 个线程。I12s 也观测到多个接收者并发。单个样本不能确定谁触发了限额。I10j 的单队列曾在不同负载下失败，现针对 I12r 的停包和恢复配置重测。
+
+在 NAS 执行 `python3 -B -m unittest discover -s aosp -p test_nas_boot.py`。配置与两条异常回读共 3 个子用例先失败，普通队列 1、额外紧急 0 并在双 Zygote 启动前读回后 10/10 通过。未启动的封装副本仅替换 boot.sh，核对父层、配置和四个脚本内容与权限，两个副本均已移除。新增启动 0 次，累计 102、92、37。候选 `sha256:25dc8fdbf7fb03734c34acbd97a2bd00797d8845dfadb0a0ebb3cb567b9d0b4b`，boot.sh 摘要 `8c76715e40caaadb3cba82aefe73af94d872fa262306f627090bab91b5be321a`，run.sh 摘要 `80ae655f01f8c2e0d280cd7858a0d789bf3fdb126f83bcf749c9551174b43ed3`。
+
+### I13a 单队列冷启动
+
+| 北京时间 | 操作与证据 | 计数与恢复 |
+|---|---|---|
+| 01:06:00–01:11:21 | 原 NAS，I12r 上仅替换启动脚本，主辅配额不变。仓库入口 `bash "$desktop/run.sh" "$image" --check`，12 包停用、7 包恢复，两个队列配置回读 1 和 0。第 126、279、280 秒完成桌面检查，任务 444、423、422。截图间隔 150.815 秒。主组峰值 501/504、1056964608 字节，任务 max 0、内存 max **592**。辅组峰值 6/8、12357632 字节，两类 max 均为 0。均无 OOM 或 kill | `--check` 退出 1，未打印通过，连续成功 0/5。容器、卷、BinderFS、两个 cgroup 和管道均已回收，宿主 Unix 队列仍为 512。累计完整冷启动 103、集成 93、分阶段 37 |
+| 01:07–01:10 | macOS 独立检出，LLVM 23.1.7、JDK 17.0.18、Python 3.11.9，指定已锁定 r2 网络管理源码。`build/venv/bin/python tools/check.py --lint` 的 Python 326 项中 323 项通过，私有库原始差分、展开表和 EGL 完整构建 3 项跳过。格式与静态分析通过，Debug 与 sanitizers CTest 各 2/2 | 与整机复测分开执行，无新增启动或容器 |
+
+报告 SHA-256 为 `cb6bc69fa45f45c229dd47d3e8ae59e85dfd01f1228d9372561d92ab4b86e859`。首次观察到首包已恢复时，主组内存 max 已为 424。启动日志中有 35 条启动记录、2 次空引用，未匹配 Java FATAL、JNI FatalError、ANR 或 pthread_create。尚未逐项核对绑定，不能与 I12s 拼接。主组峰值只留 3 个任务名额，单队列不能保证通过。下一步用同一启动配置对照 ART 前台堆增长余量并记录 GC 开销，再根据证据决定是否保留单队列。
+
+### I13b 前台堆配置与启动证据准备
+
+- 01:15–01:17，回读 I13a 报告与属性。主组原堆配置 8m、96m、256m、0.75、512k、8m，未设置 `ro.config.low_ram` 和前台增长属性。35 次启动、29 个进程名，日志记录 15 次 GC，所列 total 合计 1891.740 毫秒（含 dex2oat，非暂停总时长）。阶段 1000、原 SystemServer 的 Keystore 派生通知 allow=1、离线网络回调 4 可见。两次空引用分别在 WebView 文件锁页失败和 Launcher3 统计回调注册处，I12t、I12u 也有同类记录。I13a 未留 events 缓冲区或逐时段内存构成，无法追认完整绑定、首次触限时间或触限进程。
+- 核对锁定 r2 的 frameworks/base `008444ab4b0b` 中 AndroidRuntime.cpp 与 art `17abc0efe3aa` 的 runtime_options.def、parsed_options.cc、runtime.cc、gc/heap.h、gc/heap.cc。非低内存模式下默认 2.0 加 1，选项允许 0.1 到 5.0。设为 0.1 时前台系数为 1.1，非 sticky GC 按利用率和最小、最大空闲值计算增长余量后乘此系数。并不直接回收物理内存。
+- 01:17–01:19，macOS 的启动测试先有 2 个子用例失败，绑定检查缺失使 2 项报错。配置读回、首末服务归属检查与按原 SystemServer、用户、进程号和进程名比对启动和绑定事件后，启动、监督、证据各 10/10、10/10、5/5。NAS 首次暂存漏 build.sh 与 app_mirrors.sh，监督 2 项报错。新目录补齐后 25/25。只读封装副本拒绝 docker cp，未启动即移除。重新以未启动的可写封装副本只替换 boot.sh，25/25，回读四脚本内容和权限、父层与配置一致，临时副本均回收。运行时仍使用只读根。新增启动 0 次，累计 103、93、37。
+- I13b 仍从 I12r 封装，镜像 `sha256:804585cbea570517b66f5d7e23f628cd9f12412c2cc5c22d794d176b09b0d415`，boot.sh `97cb4ef8b568aa890e24b0a2cdb198b59d7648142c0eb8a4787141d83c84bd7f`，run.sh `1b8e556049178943c3852881cb1716820ebf9b3c7197ec04aa1e75cee5a31a03`。相对 I13a 启动阶段只调整前台堆增长，另在桌面确认后复核服务和绑定，宿主只读采样本轮 cgroup。
+
+### I13b 前台堆余量对照
+
+北京时间 01:19:55–01:24:49，原 NAS，独立空白数据。沿用 I13a 的普通队列 1 和紧急保留 0，新增前台堆增长配置与启动脚本强制回读。仓库入口 `--check`，主辅资源与包组不变。原五进程和解锁桌面检查在第 94、258 秒通过，任务数 471、420。首末四项 Framework 服务同属原 SystemServer，netd 与 dnsresolver 同属原离线进程，网络管理两次报告存活。首张截图有效，第二次调用 system_user 失败，报 `Invalid desktop screencap header or size`，输出文件为 0 字节。没有独立的 screencap 退出码，不能断言发生超时。**复拍不通过**，未到末次属性导出与绑定检查。
+
+| 里程点 | 主组任务峰值 | 内存峰值 MiB | 内存 max |
+|---|---:|---:|---:|
+| 停包完成标记 | 447 | 909.9 | 0 |
+| 开机完成广播日志约 11.49 秒后，首次观察到触限 | 477 | 1008 | 27 |
+| 首包恢复标记 | 477 | 1008 | 27 |
+| 联系人恢复后、第二批前 | 488 | 1008 | 27 |
+| home 与最终 | 488 | 1008 | 79 |
+
+首次非零采样早于首包恢复标记 4.429 秒，anon 602.9、file 301.2（含 shmem 101.0）、kernel 53.6 MiB。同期 SystemServer 196、SystemUI 63、Launcher3 34 个线程。联系人恢复后采到 482 个任务，含 acore 17 个线程。桌面保持期主组 `anon_thp` 为 230686720 字节，三个进程的 THP_enabled 均为 1。宿主采样仅使用本次私有 cgroup 和该组进程状态，2380 行，采样进程 CPU 1.63 秒，单次最长 44.233 毫秒，计数非原子。未证明大页导致触限。失败日志有阶段 1000、Keystore 派生通知 allow=1、4 个回调、33 次启动、2 条空引用。15 条已打印 GC 的 total 合计 1603.129 毫秒，不能据此推断全量 GC 开销。
+
+主组 488/504、1056964608 字节，辅组 5/8、5955584 字节。任务 max 均为 0，辅组内存 max 0，均无 OOM 或 kill。退出 1，连续成功 0/5。两容器、卷、BinderFS、cgroup、管道、包装和采样进程全部回收，宿主 Unix 队列 512。报告 SHA-256 `1cbdd14db811fe4ac06320e7bb3696687ec75c7c71e6add317f09d1ae4a9503a`。累计完整 104、集成 94、分阶段 37。
+
+01:21–01:24，macOS 同时用指定 r2 输入运行 lint。Python 328 项，325 通过、3 项缺私有输入跳过，Debug CTest 2/2、格式与静态分析通过。01:24 首次试图核验父镜像服务文件时因未见回收标记而中止，未创建副本。确认回收后用只读未启动副本核对原双 Zygote 服务及权限并移除。以上未新增启动。
+
+### I13c 进程级大页对照准备
+
+01:25–01:28，按 [Linux 内核的进程级 THP 说明](https://docs.kernel.org/admin-guide/mm/transhuge.html#process-thp-controls)验证进程内设置。仅对原双 Zygote 的两套参数启用。静态启动程序执行 PR_SET_THP_DISABLE，要求 PR_GET_THP_DISABLE 返回 1 后才原位 exec，保留初始 PID 和参数。未写全局设置。I13b 已确认真实服务参数。macOS 原生替身测试先缺少源文件，加入实现后 1/1，覆盖两套参数、错误命令、设置失败、错误回读和 exec 失败。截图失败时分别打印两段管道的退出码，并保留就绪后的失败事件供核验。
+
+NAS 只读断网编译副本限 1 核、1008 MiB、32 个任务。首次临时目录不可执行，报 `Permission denied`，无 Android 启动。第二次仅为同范围编译副本的 tmpfs 添加 exec，保留 nosuid、nodev。无参返回 2，真实 prctl 设置、读回后在无 Android 的编译副本执行原路径按预期报 `No such file or directory`，返回 4。两轮 NAS 启动、监督和绑定主机测试均 25/25。核对父镜像、配置、层次、脚本字节与权限。除 boot.sh 外只更新两份 Zygote 服务并增加静态启动程序。编译、封装与回读副本均已移除。新增启动 0 次，累计 104、94、37。
+
+镜像 `sha256:90113d6796dbe7ff97c91afb82711d7e2b86e8c993ca9283efecb704456368a2`，父镜像 I12r。boot.sh、run.sh、cm17-zygote-pages 的 SHA-256 依次为 `845eaaf868a17200229b270073d3541840953a01226d0504eea36ca8e8c5088a`、`bf18680de520b140109aca1892ea6f03a0e8026f572794e32a9255b997c6dacb`、`bbd44cf9ffa7f1b5fcfc14f552027e133800c4df696c1788e89cb530d3a55467`。
