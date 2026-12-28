@@ -52,6 +52,8 @@ python3 -B "$diag/build_binder_metadata.py" "$parent" --nas-device-refusal
 - **回环事件**　J25a 保留两项 UID 通知拒绝。回环事件监听原生代码依赖缺失的 ringbuf，导致进程中止。仅离线副本在复查隔离条件后省略这个消费者。防火墙类型设置仍失败。
 - **应用隔离**　[64 位运行库](../build_zygote_runtime.py)仅在用户 0 的应用 UID、容器、指定 userdebug 产品、两个显式诊断属性、无 SELinux 且两处标签均缺失时省略重标记。保持原版私有挂载、UID 切换、能力和 seccomp 路径。双 Zygote 启动前在实例内执行[私有映射](app_mirrors.sh)，逐个核验数据和 JIT 目录的设备号与 inode。
 - **服务查询**　启用 `--boot-apps` 后，按 [r2 系统包与服务清单](app_queries.h)核对实时 UID、单一包名、系统来源、私有数据目录属主。包管理器未完成写入时拒绝。应用查询单独审计，应用注册和列举保持拒绝。应用不能直接查询 netd、DNS 解析器、密钥服务或 Gatekeeper。
+- **提供者与网络栈查询**　仅在上述隔离策略下，电话五包组（UID 1001）、下载四包组、联系人提供者五包组和联系人单包可以为提供者权限检查取已发布的 `permission_checker`。网络栈三包组（UID 1073）可以查询已发布的 `netd`、`dnsresolver` 和 `netstats`。共享 UID 按完整包组授权。查询句柄后仍需通过原服务的操作权限检查。缺成员、错误属主、审计写入失败、未发布或请求订阅均不适用。
+- **媒体集合类型**　同版 r2 的应用启动缓存含 `permissionmgr`，独立 `com.android.providers.media.module` 还需自行获取 `permission_checker`。即使客户端是 UID 1000，ContentProvider 仍会检查 GET_ANY_PROVIDER_TYPE 以决定是否清除调用身份。该系统单包只允许直接查询已发布的 `activity` 和 `permission_checker`，不继承通用绑定的三个额外服务。按[对照记录](../../../../docs/container17/progress.md#2026-12-28--issue-8-媒体集合类型对照)核对同一提供者 PID 的两条审计、调用方包组及集合类型输出。只取集合类型，不查条目。命令捕获异常时也可能退出 0。
 - **统计服务查询**　r2 的 `apex/statsd.rc` 将 statsd 放在 main 类，未声明按需启动的 `aidl/stats` 接口。仅在 `--boot-apps` 的容器 UID 策略生效时，[查询变换](../offline_dns.py)在权限检查后对未发布的 `stats` 保留空句柄，省去向 init 请求启动的线程。已发布的服务、`statsmanager`、`netstats`、其他按需启动及拒绝路径保持原行为。
 
 ### J26 至 J28 的分阶段验证
@@ -349,3 +351,11 @@ python3 -B aosp/container17/diagnostic/nas_profile.py 0-1
 J52a 的早期 CE 检查在 `cm17.test.art` 触发前执行。原日志显示两个 stat 都因目录缺失失败，空输出恰好相等。该处不再用作身份依据。后续 `app_mirrors.sh` 的源目录和挂载核验，以及用户解锁、桌面窗口和截屏有独立证据。集成入口等 ART 完成后先确认各路径是目录且不是符号链接，再核对设备号与 inode。
 
 I 系列保留 J52a 的闹钟修复及原版锁屏返回值，移除两个测试闹钟和锁屏读取观测。健康检查只读取真实状态。分阶段闹钟实收时间、双色图层切换和输入法交互结果不计作集成版重测。
+
+### 报告后台执行的证据
+
+[12 月 25 日复核](../../../../docs/container17/progress.md#2026-12-25--issue-8-提供者查询与报告复核)仅检查空白实例的事件和文件元数据。I10v 的原 SystemServer 618 有一次外部应用报告线程 EAGAIN、一次入队告警和一次启用的 `system_app_crash` 添加。入队调用线程为 1353，添加线程为 662。添加时间与唯一 5,225 字节成品的文件名时间精确匹配。告警在 post 返回后才写出，比添加晚 1 ms 并不矛盾。线程 662 早先已有 Looper 活动，添加 210 ms 后又处理 ActivityManager 工作，随后多次处理存储事件，未见对应写入错误。
+
+同版 r2 的 ActivityManagerService.java（`ab76cc59…`）由报告任务调用 addText。DropBoxManagerService.java（`25b4292e…`）先记添加事件，写完并关闭临时文件后才经 createEntry 重命名成品。因此单独的添加日志不足以证明写完。I11j 有三次常规添加与三个成品，按时间顺序分别相差 0、0、1 ms。两轮都没有读取正文或验证广播接收方。I10v 的线程、文件与后续事件共同支持后台写入完成，未直接采集线程名与任务返回标记，不能据此认定整轮启动成功。
+
+[主机测试](../../../test_nas_dropbox.py)使用独立的单线程执行器、等待闩和临时标记，核对调用者先返回、原任务只完成一次、告警分配失败后下一个任务仍执行，及错误身份或近似错误文本不进入队列。模拟 Handler 不覆盖 Android 文件系统或真实 Looper 的异常处理。

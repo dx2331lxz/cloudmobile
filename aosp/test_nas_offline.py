@@ -424,6 +424,83 @@ int main() {
 ''')
             subprocess.run([binary], check=True)
 
+    def test_shell_vm_capability_only_skips_a_confirmed_absent_bit(self):
+        from container17.diagnostic import build_zygote_runtime as runtime
+        original = """    if (MatchGid(env, gids, gid, AID_VIRTUALMACHINE)) {
+        capabilities |= (1LL << CAP_SYS_NICE);
+    }
+"""
+        changed = runtime.shell_vm_capability(original)
+        for invalid in (original * 2, changed, original.replace("SYS_NICE", "NET_ADMIN"),
+                        original.replace("VIRTUALMACHINE", "SHELL")):
+            with self.assertRaises(ValueError):
+                runtime.shell_vm_capability(invalid)
+        source = r'''
+#include <cassert>
+#include <map>
+#include <string>
+constexpr int AID_SHELL = 2000, AID_VIRTUALMACHINE = 3013, CAP_SYS_NICE = 23;
+constexpr int PR_CAPBSET_READ = 23, F_OK = 0;
+static int bit, selinux, container;
+static bool vm = true;
+static bool MatchGid(int, int, int, int group) { return vm && group == AID_VIRTUALMACHINE; }
+static int prctl(int op, int cap, int, int, int) {
+    assert(op == PR_CAPBSET_READ && cap == CAP_SYS_NICE);
+    return bit;
+}
+static int is_selinux_enabled() { return selinux; }
+static int access(std::string path, int mode) {
+    assert(path == "/.dockerenv" && mode == F_OK);
+    return container;
+}
+static std::map<std::string, std::string> props;
+namespace android::base {
+std::string GetProperty(std::string name, std::string fallback) {
+    return props.count(name) ? props.at(name) : fallback;
+}
+}
+static long long calculate(int uid, int gid) {
+    int env = 0, gids = 0;
+    long long capabilities = 1LL << 36;
+''' + changed + r'''
+    return capabilities;
+}
+int main() {
+    constexpr auto original = (1LL << 36) | (1LL << 23);
+    props = {{"ro.product.name", "cloudmobile_x86_64"}, {"ro.build.type", "userdebug"},
+             {"ro.debuggable", "1"}, {"ro.cm17.blank_ce", "1"},
+             {"ro.cm17.offline_system_server", "1"}};
+    assert(calculate(2000, 2000) == (1LL << 36));
+    for (int other : {0, 1000, 10098, 102000}) {
+        assert(calculate(other, 2000) == original);
+        assert(calculate(2000, other) == original);
+    }
+    for (auto& [key, value] : props) {
+        auto saved = value;
+        value.clear();
+        assert(calculate(2000, 2000) == original);
+        value = saved;
+    }
+    container = -1;
+    assert(calculate(2000, 2000) == original);
+    container = 0;
+    selinux = 1;
+    assert(calculate(2000, 2000) == original);
+    selinux = 0;
+    for (int result : {-1, 1}) {
+        bit = result;
+        assert(calculate(2000, 2000) == original);
+    }
+    vm = false;
+    assert(calculate(2000, 2000) == (1LL << 36));
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "shell-vm"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Werror",
+                            "-x", "c++", "-", "-o", binary], input=source, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_app_label_change_keeps_mounts_and_fails_closed(self):
         from container17.diagnostic.build_zygote_runtime import app_labels
         source = """  if (getfilecon(internalCePath, &dataUserdirContext) < 0) {

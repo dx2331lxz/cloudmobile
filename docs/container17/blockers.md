@@ -2,7 +2,63 @@
 
 [五轮复盘](progress.md#j26a-至-j29a-复盘) · [J29a 异常与实测依据](../../aosp/container17/diagnostic/nas/README.md#j29a-的结果与剩余阻塞) · [验收任务](milestones.md)
 
-## 2026-12-20 更新
+## 2026-12-28 启动时限修复与任务峰值
+
+[独立主机对照](progress.md#启动时限与测试复核)复现两条路径。Launcher3 在第 44 秒确认时，第二批恢复重新计时，唤醒脚本第 60 秒退出后仍可能启包并发送唤醒。另一路在第 59 秒进入健康检查，第 61 秒仍能发布 home。[I12r 主机对照](progress.md#i12r-共享截止时间)确认共用截止时间后，第 59 秒返回成功，第 60、61 秒返回均失败。第二批时限、媒体回读、设置后进程身份和真实 stat 字段四项漏检均有回归覆盖。I12r 冷启动在首批恢复前触发 1 次任务限额，未执行唤醒。
+
+[I12p](progress.md#i12p-同轮验收) 与 [I12q](progress.md#i12q-启动顺序复验) 分别完成 38/38 和 37/37 绑定。两轮的 31 个启动进程名相同，仅 DeviceLockController 启动次数不同。shell 获准查询 activity 并进入广播接收器，随后由系统回收空进程。未出现 capset 错误、绑定超时或 OOM。服务、桌面复拍、媒体和零限额均通过。
+
+[I12s](progress.md#i12s-整机复验) 在同一修复镜像的新空白副本上通过，唤醒开始后 13.06 秒确认 home，38/38 绑定，复拍间隔 150.807 秒。主辅限额事件和 OOM 均为 0。主峰值仍达 504/504，无法确定提前结束 PSS 采样对触限的影响。保留首轮失败，后续需跟踪任务余量。
+
+**剩余范围**　仍有三处非致命空引用和 SystemUI 查询 tethering 被拒。本轮仅覆盖原 NAS 的裁剪镜像和私有宿主运行器。测试变更与最终提交待独立复核。完整应用集、正式控制台和 M1-11 另列。
+
+## 2026-12-28 启动早期内存限额对照
+
+[I12o](progress.md#i12o-延长到常规包恢复) 同轮通过资源和精确集合 MIME，主实例峰值距上限只余 3 个任务、26.215 MiB，辅助实例只余 1 个任务。39 次启动中仅 shell 未绑定。I12m 至 I12o 均未包含 shell 和 Zygote 候选。
+
+在首个常规包恢复标记前约 150 ms，I12o 比 I12n 少 102 MiB 匿名页，SystemUI 与 Launcher3 的匿名 PSS 合计少约 84.569 MiB，文件页反而多 134.500 MiB。两轮未控制页缓存和调度，进程 PSS 与 cgroup 用量也不能直接相抵。该差异用于选择后续观察对象，尚未定位单一原因。
+
+[I12n](progress.md#i12n-批量读取与启动阶段对照) 在首批包恢复后才触限。SystemServer 标记时的文件页比 I12m 少 171.543 MiB，双 Zygote 和 SystemServer 的文件 PSS 合计仅少 3.559 MiB。进程采样在首次非零前 6.7 秒已结束，查询窗口另增 173 次限额事件。
+
+[I12m](progress.md#i12m-进程采样与限额时序) 容器内 root 读到有效 PSS。与 I12l 不同，首次非零出现在 Launcher3 标记后。SystemUI 标记至首次非零的 1.204 秒内，匿名页增加 101.523 MiB，文件页减少 0.129 MiB。首次五进程采样开始于非零后约 1.9 秒，无法用事后读数分配这段增量。
+
+[I12i、I12j 原顺序对照、I12k 延迟启用与 I12l 阶段采样](progress.md#2026-12-28--issue-8-延迟启用媒体包)均保持 I12f 的服务策略和配额。四轮主实例内存 max 分别为 664、749、1260、9309 次，任务限额、OOM 和 OOM kill 均为 0。I12k 和 I12l 的首次非零事件均出现在 SystemServer 身份记录之后、媒体包启用之前。I12l 首次事件前一采样行已接近 1008 MiB，其中 `file` 约 664 MiB、`anon` 约 308 MiB、`shmem` 约 56 MiB、`kernel` 约 28 MiB。从 SystemServer 身份记录到[首次非零行](progress.md#2026-12-28--issue-8-启动早期内存构成采样)，总量增加约 136.219 MiB，`file` 增加 102.625 MiB，`anon` 增加 31.520 MiB。单次采样仍不能把增量归因到某一个进程。
+
+只有 I12l 的上述窗口显示文件页增长为主，该轮未取得有效进程级 `smaps_rollup`。验收仍要求同一空白副本完成桌面复拍、进程及服务核验、应用绑定和精确集合 MIME，主辅两组限额和 OOM 相关事件全部为 0。
+
+## 2026-12-28 媒体集合查询
+
+[同版源码与运行审计](progress.md#2026-12-28--issue-8-媒体集合类型对照)排除了权限检查服务全局未发布。r2 的应用启动缓存含 `permissionmgr`，提供者仍要单独查询 `permission_checker`。I12c、I12d 各自的媒体进程先取得 activity、再被拒绝检查器，SystemServiceRegistry 返回空管理器。UID 1000 通过首道判断后仍在 ContentProvider.java:325 触发权限检查。验收须匹配媒体包、进程绑定、已发布服务查询、UID 1000 客户端审计以及唯一的预期集合类型输出。
+
+I12e 在 I11w 原镜像上复现。I12g 用只含媒体规则的 I12f 镜像重新验证，客户端 PID 2982 的包查询和 activity 审计通过，媒体 PID 2998 取得两个已发布句柄，精确返回 `Result: vnd.android.cursor.dir/image`，服务端对应异常为 0。**UID 1000 对该图片集合的 MIME 阻塞已解除。** 本轮未验证真实条目、写操作或其他调用 UID。
+
+I12h 再换空白副本，媒体 UID 从 10079 变为 10089，PID 2950 的两项查询仍获准，客户端 2934 取得同一集合类型。查询前后内存限额事件均为 805 次。
+
+I12e、I12g 和 I12h 的内存限额事件分别为 769、558 和 805 次，三轮均不能计入零限额验收。I12g、I12h 均只有 shell 未绑定。候选不包含工作区的 shell 查询与 Zygote 修改，原 capset 失败仍在。保持现有能力和配额，分开核验 shell 启动与命令调用。
+
+## 2026-12-26 历史候选
+
+[I11t 至 I11v](progress.md#2026-12-25-至-12-26--issue-8-分批恢复与桌面复验) 中 I11v、I11y 已完成桌面验收与回收。I11u 的恢复时限不足已改为每次最多 30 秒、全程最多 60 秒。I11y 没有触发补唤醒，主实例峰值 485、任务和内存限额事件均为 0。I11x 虽到达桌面，但 `memory.events max=380`，不计入零限额验收。
+
+- **M1-03 应用绑定**　I11y 有 37 个启动事件和 36 个匹配绑定，唯一未匹配为 shell PID 1621。相册选择器 UID 10079 仅对应 `com.android.photopicker`，版本码 37、来源 `@system`，广播 PID 2821 已绑定，未再出现 attach FATAL。I11w 的 ActivityOnly 规则已由 19 项主机绑定测试覆盖，真实修复已验证。
+- **媒体探针**　I11y 的下载提供者 1433 和独立媒体提供者 2804 都已绑定。root 客户端集合类型查询退出 0，但得到 `Error while accessing provider:media` 和 `java.lang.NullPointerException`，没有预期 MIME。UID 2000 的 Docker 执行路径未能启动，I11z 又在停包完成检查处退出，仍需取得有包名的独立调用方结果，不能用进程绑定代替接口结果。
+- **其他异常**　shell 的 capset 仍中止。按同版 Zygote 源码，虚拟机组请求的 SYS_NICE 超出现有能力集，不增加容器能力。统计回调和 WebView 固定文件有非致命空引用，SystemUI 查询 tethering 重复被拒。M1-10、M1-11 另行验收。
+
+I12d 已在新空白断网目录完成调用方隔离。UID 1000 的 10 个系统包组包含 `android`，`find package` 和 `caller find activity` 审计均为允许，命令退出码为 0，但 `getType` 进入 MediaProvider 后在 `PermissionCheckerManager.checkPermission` 的空对象处抛出 `NullPointerException`。这排除了“root 调用没有 Android 包名”作为唯一原因。UID 2000 只有 `com.android.shell`，activity 查询审计被拒绝，命令退出码为 0 并在 `getContentProviderExternal` 的空对象处失败。两条路径均没有预期集合 MIME，且 `content` 的退出码不能单独作为成功判据。
+
+同版 r2 源码显示，`ContentProvider.getType` 先调用 `PermissionCheckerManager.checkPermission`，该管理器构造时依赖 `Context.PERMISSION_CHECKER_SERVICE` 返回的 `IPermissionChecker`。当时尚未核对提供者侧的服务注册和注入链路，未据此修改镜像。
+
+I12d 的桌面启动和回收返回 0，主实例峰值 483 个任务，任务限额事件为 0，OOM、OOM kill 和组 kill 为 0，但 `memory.events max=308`，不计入零内存限额验收。实验使用的首轮后台探针有路径匹配错误，已在同一存活实例中用修正探针完成查询，未增加 Android 启动次数。
+
+## 2026-12-25 历史候选
+
+[I11p 至 I11s](progress.md#2026-12-25--issue-8-提供者查询与报告复核) 中前两轮未进入桌面。I11q 原系统进程已通过阶段 1000，网络栈获准查询 netstats 并登记第四个回调，提供者权限检查及 offload 注册的已知空引用消失。未验证真实联网、BPF 数据或完整应用集。
+
+- I11r 原 SystemUI、I11s 原 SystemServer 在任务上限事件后因创建线程失败中止。I11s 只在七包恢复前留出瞬时余量，仍发生三次任务事件。两次分别在 EGL 缓存和 libgui 回调中创建线程失败，均与 acore 的 18 个线程同现。[I11t](progress.md#2026-12-25-至-12-26--issue-8-分批恢复与桌面复验) 分开恢复各包，末包完成后再检查余量。重启后 ConnectivityServiceInitializer 拒绝重复注册，不能靠接受替换进程通过。
+- 首次唤醒后再次休眠的恢复路径已通过双端主机模拟，真实冷启动尚无成功回执。继续要求 150 秒复拍、五个原进程、零任务限额事件、零 OOM 和零 OOM kill。
+- [历史报告的后台写入](../../aosp/container17/diagnostic/nas/README.md#报告后台执行的证据)已有事件、线程和成品时间证据，未读取正文。I11o 及 I11p/q 的 shell 原生异常仍未解决。M1-10、11 保持独立待验收。
+
+## 2026-12-20 历史基线
 
 **M1-03 的整机主验收已在 [I11o](progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收) 通过。** 现行配额（合计 2 核、1 GiB、512 个任务）下，空白数据 63 秒到 Launcher3，215/216 秒复拍；峰值 498 个任务、任务上限事件 0；内存峰值 969,576,448 字节、限额事件 0；OOM 与 kill 0。五进程身份、首末网络管理存活、netd 与 dnsresolver 同属 PID 368、四项 Framework 服务归原 SystemServer 566、用户 0 解锁与 Keystore allow=1 都通过；`boot.log` 的 Java `FATAL EXCEPTION` 为 0；另有 1 次 `com.android.shell` native `JNI FatalError`（见下）。
 
@@ -18,7 +74,7 @@
 - **com.android.shell** I11o 的 `boot.log` 有 1 次 native `JNI FatalError`（`capset` EPERM）SIGABRT，随后 attach 失败并按 start timeout 回收；I11j、I11m 也有同样两条记录。它不影响 `--check` 判据；所以“致命异常 0”只覆盖 Java 层。
 - **UID 1027、2000** `app_queries.h` 已列单包条目，但 I11o 实际运行的 `ServiceManager.cpp` UID 门只路由 1001、1068、1073，未验证这两项。
 
-上段是裁剪配置下的单次通过。下表保留到 2026-12-19 的分项证据和排查线索；当前状态以上段为准。
+上段是裁剪配置下的单次通过。下表保留到 2026-12-19 的分项证据和排查线索；当前状态见[本页顶部](#2026-12-28-shell-绑定已通过单轮验证)。
 
 ## 当前阻塞与复验思路
 

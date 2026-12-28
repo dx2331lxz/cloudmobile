@@ -220,6 +220,11 @@ for app in com.android.systemui com.android.launcher3; do
     parent=$(awk '/^PPid:/{print $2}' "/proc/$app_pid/status")
     test "$parent" = "$primary" || test "$parent" = "$secondary"
 done
+package_listed() {
+    local packages
+    packages=$(cmd package list packages --user 0 "$1" "$2") || return 1
+    printf '%s\n' "$packages" | grep -Fxq "package:$2"
+}
 # A blank one-shot instance has no upgraded data to migrate. Disable the
 # packages that own the PRE_BOOT_COMPLETED receivers before the pre-boot query,
 # plus the photo picker, so that the empty migration pass cannot pull in its
@@ -238,88 +243,187 @@ for package in \
     android.ext.services \
     com.android.keychain
 do
-    if cmd package disable-user --user 0 "$package"; then
-        cmd package list packages --user 0 -d | grep -Fx "package:$package"
-        echo "cm17-desktop disabled package $package"
-    else
-        echo "cm17-desktop could not disable package $package"
-    fi
+    cmd package disable-user --user 0 "$package"
+    package_listed -d "$package"
+    echo "cm17-desktop disabled package $package"
 done
+prop sys.boot_completed ''
+echo "cm17-desktop packages disabled before boot completion"
 wait_for 90 prop sys.boot_completed 1
-# The empty pre-boot pass and BOOT_COMPLETED have been posted by now. Restore
-# the packages before the foreground flow so applications remain testable.
+# Package changes can start providers asynchronously. Require two samples
+# one second apart, including after the last package before waking the screen.
+restore_ready() {
+    local current limit events
+    read -r current </sys/fs/cgroup/pids.current || exit 1
+    read -r limit </sys/fs/cgroup/pids.max || exit 1
+    read -r events </sys/fs/cgroup/pids.events || exit 1
+    case "$current" in ''|0*|*[!0-9]*) exit 1 ;; esac
+    case "$limit" in ''|0*|*[!0-9]*) exit 1 ;; esac
+    test "$events" = 'max 0' || exit 1
+    test "$((limit - current))" -ge "$1"
+}
+wait_restore() {
+    local stable=no sample_end=$((SECONDS + 30))
+    while [ "$SECONDS" -lt "$sample_end" ]; do
+        if [ "$phase" = late_restore ]; then
+            check_deadline
+        elif [ "$SECONDS" -ge "$restore_end" ]; then
+            break
+        fi
+        if restore_ready "$1"; then
+            if [ "$stable" = yes ]; then return 0; fi
+            stable=yes
+        else
+            stable=no
+        fi
+        sleep 1
+    done
+    echo "cm17-desktop timeout restore $2"
+    exit 1
+}
+phase=restore
 sleep 15
+# I11u needed 13 s and 11 s for two separate bursts, leaving no time
+# for the final check. Bound both each wait and the entire restore phase.
+restore_end=$((SECONDS + 60))
 for package in \
     com.android.documentsui \
     com.android.managedprovisioning \
     com.android.providers.calendar \
-    com.android.providers.contacts \
-    com.android.providers.media.module \
     com.android.settings \
-    com.android.photopicker
+    com.android.providers.contacts
 do
-    if cmd package enable --user 0 "$package"; then
-        echo "cm17-desktop enabled package $package"
-    else
-        echo "cm17-desktop could not enable package $package"
-    fi
+    # I11r/s both sampled 18 extra acore threads at the second peak.
+    reserve=32
+    if [ "$package" = com.android.providers.contacts ]; then reserve=50; fi
+    wait_restore "$reserve" "$package"
+    package_listed -d "$package"
+    test "$SECONDS" -lt "$restore_end"
+    restore_ready "$reserve"
+    cmd package enable --user 0 "$package"
+    package_listed -e "$package"
+    echo "cm17-desktop enabled package $package elapsed=$SECONDS"
 done
+wait_restore 32 foreground
 wait_for 30 prop init.svc.bootanim stopped
 prop service.bootanim.exit 1
 expect "$server" pidof system_server
 owner activity
-now_cs() {
+read_clock() {
     local time idle
-    read -r time idle </proc/uptime || return 1
-    case "$time" in *.[0-9][0-9]) ;; *) return 1 ;; esac
-    echo "${time%.*}${time#*.}"
+    read -r time idle </proc/uptime || exit 1
+    case "$time" in *.[0-9][0-9]) ;; *) exit 1 ;; esac
+    now=${time%.*}${time#*.}
+    case "$now" in ''|*[!0-9]*) exit 1 ;; esac
+}
+check_deadline() {
+    read_clock
+    test "$now" -lt "$welcome_end" || exit 1
+}
+check_foreground_processes() {
+    local name pid ticks recorded
+    prop ro.cm17.blank_ce 1
+    for name in zygote zygote64 system_server com.android.systemui com.android.launcher3; do
+        pid=$(pidof "$name")
+        case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
+        ticks=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$pid/stat")
+        read -r recorded <"$state/$name"
+        test "$recorded" = "$pid:$ticks"
+    done
 }
 phase=foreground
 setprop ctl.start cm17-welcome
 wait_for 45 prop cm17.desktop.focus launcher
+# Keep the media provider and Photo Picker out of the boot-completion burst.
+# Enable them only after Launcher3 has been independently observed as stable.
+phase=late_restore
+# The system UID publishes its absolute deadline before the launcher signal.
+welcome_end=$(getprop cm17.desktop.deadline)
+case "$welcome_end" in ''|0*|*[!0-9]*) exit 1 ;; esac
+check_deadline
+test "$((welcome_end - now))" -le 6000
+echo "cm17-desktop launcher_cs=$now deadline_cs=$welcome_end"
+check_foreground_processes
+for package in \
+    com.android.providers.media.module \
+    com.android.photopicker
+do
+    wait_restore 32 "$package"
+    package_listed -d "$package"
+    restore_ready 32
+    check_deadline
+    cmd package enable --user 0 "$package"
+    package_listed -e "$package"
+    echo "cm17-desktop enabled delayed package $package elapsed=$SECONDS"
+done
+wait_restore 32 delayed_foreground
+check_foreground_processes
+check_deadline
 # The setting is scoped to user 0 on the disposable /data tmpfs.
 cmd settings --user 0 put system screen_off_timeout 1800000
 expect 1800000 cmd settings --user 0 get system screen_off_timeout
+check_foreground_processes
+check_deadline
 cmd input keyevent KEYCODE_WAKEUP
+check_deadline
+phase=wake
 setprop cm17.desktop.wake sent
 end=$((SECONDS + 55))
+check_wake_time() {
+    check_deadline
+    test "$SECONDS" -lt "$end"
+}
 next=1
-until prop cm17.desktop.focus home; do
-    if [ "$next" -le 3 ] && prop cm17.desktop.focus "shade$next"; then
-        prop ro.cm17.blank_ce 1
-        expect "$server" pidof system_server
-        for app in com.android.systemui com.android.launcher3; do
-            app_pid=$(cut -d: -f1 "$state/$app")
-            expect "$app_pid" pidof "$app"
-        done
-        # UI state may have changed while the initial request was pending.
-        # Only consume a new system-UID observation made for this exact turn.
-        requested=$(now_cs)
-        setprop cm17.desktop.wake "check$next"
+retry=yes
+while :; do
+    focus=$(getprop cm17.desktop.focus)
+    check_wake_time
+    if [ "$focus" = home ]; then break; fi
+    turn=
+    if [ "$retry" = yes ] && [ "$next" -eq 1 ] && [ "$focus" = asleep ]; then
+        retry=no
+        turn=wake
+    elif [ "$next" -le 3 ] && [ "$focus" = "shade$next" ]; then
+        turn=$next
+        next=$((next + 1))
+    fi
+    if [ -n "$turn" ]; then
+        check_foreground_processes
+        # Both gestures and the one wake retry need a new system-UID snapshot.
+        check_wake_time
+        requested=$now
+        setprop cm17.desktop.wake "check$turn"
         while :; do
-            test "$SECONDS" -lt "$end"
             decision=$(getprop cm17.desktop.confirm)
-            case "$decision" in "no$next"|"yes$next:"*) break ;; esac
+            check_wake_time
+            case "$decision" in "no$turn"|"yes$turn:"*) break ;; esac
             sleep .03
         done
         reply=skip
-        if [ "$decision" != "no$next" ]; then
+        if [ "$decision" != "no$turn" ]; then
             issued=${decision#*:}
             case "$issued" in ''|*[!0-9]*) exit 1 ;; esac
-            now=$(now_cs)
+            # Recheck after the round trip and count its cost against freshness.
+            check_foreground_processes
+            check_wake_time
             if [ "$issued" -ge "$requested" ] && [ "$issued" -le "$now" ] &&
                     [ "$((now - issued))" -le 25 ] && [ "$((now - requested))" -le 200 ]; then
-                cmd input touchscreen swipe 360 1080 360 215 320
-                echo "cm17-desktop swipe $next"
+                if [ "$turn" = wake ]; then
+                    cmd input keyevent KEYCODE_WAKEUP
+                    echo 'cm17-desktop retry wake'
+                else
+                    cmd input touchscreen swipe 360 1080 360 215 320
+                    echo "cm17-desktop swipe $turn"
+                fi
                 reply=done
             fi
         fi
-        setprop cm17.desktop.wake "$reply$next"
-        next=$((next + 1))
+        check_wake_time
+        setprop cm17.desktop.wake "$reply$turn"
     fi
-    test "$SECONDS" -lt "$end"
     sleep .3
 done
+echo "cm17-desktop home_cs=$now"
 touch "$state/ready"
 sh /system/etc/cm17/live.sh
 phase=ready

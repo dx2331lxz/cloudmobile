@@ -26,6 +26,8 @@ public final class Handler {
     public OutOfMemoryError allocationFailure;
     public RuntimeException dispatchFailure;
     public Runnable queued;
+    public java.util.concurrent.ExecutorService executor;
+    public java.util.concurrent.Future<?> completion;
     public int posts;
     public boolean post(Runnable request) {
         posts++;
@@ -34,6 +36,7 @@ public final class Handler {
         if (!accepting) return false;
         if (queued != null) throw new AssertionError("queued twice");
         queued = request;
+        if (executor != null) completion = executor.submit(request);
         return true;
     }
 }
@@ -83,6 +86,7 @@ public final class ServiceManager {
 public final class Slog {
     public static Throwable crashWarning;
     public static RuntimeException logFailure;
+    public static OutOfMemoryError logAllocationFailure;
     public static int w(String tag, String message) {
         com.android.server.am.DropBoxChecks.warning(tag, message);
         return 0;
@@ -91,6 +95,7 @@ public final class Slog {
         if (!tag.equals("CM17DropBox")) throw new AssertionError(tag);
         crashWarning = failure;
         if (logFailure != null) throw logFailure;
+        if (logAllocationFailure != null) throw logAllocationFailure;
         return 0;
     }
 }""",
@@ -138,8 +143,14 @@ import android.os.SystemProperties;
 import android.system.Os;
 import android.util.Slog;
 import com.android.internal.os.BackgroundThread;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class DropBoxChecks {
     static final String EVENT = new String("wtf"), SERVER = new String("system_server");
@@ -363,10 +374,71 @@ public final class DropBoxChecks {
         assert handler.posts == 2 && handler.queued == second && Slog.crashWarning == AGAIN;
     }
 
+    static void crashCompletion() throws Exception {
+        // Model the existing handler thread. No real DropBox data or Android filesystem.
+        var handler = BackgroundThread.handler;
+        var executor = Executors.newSingleThreadExecutor();
+        var release = new CountDownLatch(1);
+        Path marker = Path.of("synthetic-report");
+        try {
+            Thread background = executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+            assert background != Thread.currentThread();
+            handler.executor = executor;
+            var worker = new Thread() {
+                int starts, writes;
+                @Override public synchronized void start() {
+                    starts++;
+                    throw AGAIN;
+                }
+                @Override public void run() {
+                    assert Thread.currentThread() == background : "wrong report thread";
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("blocked caller");
+                        Files.writeString(marker, "complete", StandardOpenOption.CREATE_NEW);
+                        writes++;
+                    } catch (Exception failure) {
+                        throw new AssertionError(failure);
+                    }
+                }
+            };
+            NasDropBox.startCrashReport(worker, "crash", 20123);
+            assert worker.starts == 1 && handler.posts == 1 && handler.queued == worker;
+            assert handler.completion != null && !handler.completion.isDone() && !Files.exists(marker);
+            release.countDown();
+            handler.completion.get(5, TimeUnit.SECONDS);
+            assert worker.writes == 1 && Files.readString(marker).equals("complete");
+            handler.queued = null;
+            Slog.logAllocationFailure = new OutOfMemoryError("log allocation");
+            ReportWorker next = new ReportWorker(AGAIN);
+            NasDropBox.startCrashReport(next, "crash", 20124);
+            handler.completion.get(5, TimeUnit.SECONDS);
+            assert handler.posts == 2 && handler.queued == next && worker.writes == 1;
+            assert next.starts == 1 && next.writes == 1;
+            assert executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS) == background;
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) throw new AssertionError("thread leaked");
+            Files.deleteIfExists(marker);
+        }
+    }
+
     static void crashRefusals() {
         sameStartFailure(AGAIN, "anr", 20123);
+        sameStartFailure(AGAIN, null, 20123);
         sameStartFailure(AGAIN, "crash", Process.myPid());
         sameStartFailure(AGAIN, "crash", 0);
+        sameStartFailure(AGAIN, "crash", -1);
+        Process.uid++;
+        sameStartFailure(AGAIN, "crash", 20123);
+        Process.uid--;
+        Process.pid++;
+        sameStartFailure(AGAIN, "crash", 20123);
+        Process.pid--;
+        Os.parent++;
+        sameStartFailure(AGAIN, "crash", 20123);
+        Os.parent--;
+        sameStartFailure(new OutOfMemoryError(AGAIN.getMessage() + " later"), "crash", 20123);
         sameStartFailure(new OutOfMemoryError("pthread_create (1040KB stack) failed: Out of memory"),
                 "crash", 20123);
         sameStartFailure(new OutOfMemoryError(), "crash", 20123);
@@ -390,6 +462,7 @@ public final class DropBoxChecks {
         sameStartFailure(AGAIN, "crash", 20123);
         SystemProperties.readFailure = null;
         assert BackgroundThread.lookups == 0 && Slog.crashWarning == null;
+        assert BackgroundThread.handler.posts == 0 && BackgroundThread.handler.queued == null;
     }
 
     static void crashPostingFailure() {
@@ -405,7 +478,7 @@ public final class DropBoxChecks {
         assert handler.posts == 3 && handler.queued == null && Slog.crashWarning == null;
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         if (!DropBoxChecks.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
         props.put("ro.product.name", "cloudmobile_x86_64");
         props.put("ro.build.type", "userdebug");
@@ -418,6 +491,7 @@ public final class DropBoxChecks {
             case "identity" -> identity();
             case "publication" -> publication();
             case "crash-queue" -> crashQueue();
+            case "crash-completion" -> crashCompletion();
             case "crash-refusals" -> crashRefusals();
             case "crash-posting-failure" -> crashPostingFailure();
             default -> throw new AssertionError(args[0]);
@@ -456,7 +530,8 @@ class NasDropBoxTests(unittest.TestCase):
                         "-classpath", ".", "-d", ".", *sources], cwd=cls.work, check=True)
 
     def run_checks(self, scenario):
-        subprocess.run([self.java, "-ea", "-cp", ".", MAIN, scenario], cwd=self.work, check=True)
+        subprocess.run([self.java, "-ea", "-cp", ".", MAIN, scenario], cwd=self.work,
+                       check=True, timeout=30)
 
     def test_missing_dropbox_stops_repeated_wtf_reports(self):
         self.run_checks("recursion")
@@ -475,6 +550,9 @@ class NasDropBoxTests(unittest.TestCase):
 
     def test_app_crash_report_reuses_existing_handler_after_thread_rejection(self):
         self.run_checks("crash-queue")
+
+    def test_rejected_report_finishes_once_on_existing_background_thread(self):
+        self.run_checks("crash-completion")
 
     def test_other_start_failures_keep_original_exception(self):
         self.run_checks("crash-refusals")

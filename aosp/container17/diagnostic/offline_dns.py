@@ -138,7 +138,9 @@ def app_lookup(source):
         raise ValueError("Unexpected direct Binder lookup")
     return source.replace(old, """    if (UsingContainerUidPolicy() &&
         ((ctx.uid >= 10000 && ctx.uid <= 19999) ||
-         (name == "activity" && (ctx.uid == 1001 || ctx.uid == 1068 || ctx.uid == 1073)) ||
+         (name == "activity" && (ctx.uid == 1001 || ctx.uid == 1068 || ctx.uid == 1073 ||
+                                  ctx.uid == 2000)) ||
+         (ctx.uid == 1001 && name == "permission_checker") ||
          (ctx.uid == 1073 && cm17::NetworkBootService(name)))) {
         if (!android::FindBootService(ctx.uid, ctx.debugPid, name, out != nullptr)) {
             return os::ServiceWithMetadata();

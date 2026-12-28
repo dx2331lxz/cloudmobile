@@ -220,6 +220,9 @@ void expectActivityBinding(uid_t uid) {
     }
     assert(android::lookup(uid, "netd") == (uid == 1073));
     assert(android::lookup(uid, "dnsresolver") == (uid == 1073));
+    assert(android::lookup(uid, "netstats") == (uid == 1073));
+    assert(!android::lookup(uid, "netstats/default"));
+    assert(!android::lookup(uid, "network_management"));
     assert(!android::list(uid));
     assert(!android::registration(uid, "activity", true));
     assert(!android::notification(uid, "activity"));
@@ -522,6 +525,177 @@ int main() {
 }
 ''')
 
+    def test_shell_receiver_requires_single_system_package_and_published_activity(self):
+        run_lookup(r'''
+int main() {
+    const std::string pkg = "com.android.shell";
+    constexpr uid_t uid = 2000;
+    auto valid = snapshot(uid, {pkg});
+    publish(valid);
+    assert(!android::lookup(uid, "activity"));
+    startAudit();
+    expectActivityBinding(uid);
+    assert(auditText().find("uid=2000 pid=42 pkg=unknown allowed=1 binding=single[com.android.shell]\n")
+           != std::string::npos);
+    for (auto name : {"uri_grants", "device_lock", "device_policy", "permission_checker"}) {
+        assert(!android::lookup(uid, name));
+        assert(!android::FindBootService(uid, 42, name, true));
+    }
+    cm17::auditFails = true;
+    assert(!android::lookup(uid, "activity"));
+    cm17::auditFails = false;
+    directory(1000, pkg);
+    assert(!android::lookup(uid, "activity"));
+    directory(uid, pkg);
+    for (auto data : {field(valid, 9, "@product"), valid + row(uid, "com.example.other"),
+                      row(uid, "com.example.shell"), valid + "truncated"}) {
+        publish(data);
+        assert(!android::lookup(uid, "activity"));
+    }
+    publish(snapshot(10098, {pkg}));
+    assert(!android::lookup(10098, "activity"));
+    close(android::cm17_audit);
+}
+''', sanitize=True)
+
+    def test_photopicker_only_gets_published_activity_at_its_current_uid(self):
+        run_lookup(r'''
+int main() {
+    // I11v: the receiver failed in attachApplication after two denied activity
+    // lookups. The observed UID and version code are inputs, not credentials.
+    const std::string pkg = "com.android.photopicker";
+    uid_t previous = 0;
+    for (uid_t uid : {10095, 10000, 10431, 19999}) {
+        auto data = snapshot(uid, {pkg});
+        if (uid == 10431) data = field(data, 7, "4294967296");
+        if (previous) {
+            data += row(previous, "com.example.other");
+            directory(previous, "com.example.other");
+        }
+        publish(frameworkRow() + data + noDataRow());
+        if (previous) {
+            assert(!android::lookup(previous, "activity"));
+        } else {
+            assert(!android::lookup(uid, "activity"));
+            startAudit();
+        }
+        cm17::auditFails = true;
+        assert(!android::lookup(uid, "activity"));
+        cm17::auditFails = false;
+        android::enabled = false;
+        assert(!android::lookup(uid, "activity"));
+        android::enabled = true;
+        assert(!android::FindBootService(uid, 2868, "activity", false));
+
+        // A generic app binding would also grant the first three services.
+        for (const auto* service : {"uri_grants", "device_lock", "device_policy",
+                                    "permission_checker", "appwidget", "overlay"}) {
+            assert(!android::lookup(uid, service));
+            assert(!android::lookup(uid, service, false));
+        }
+        assert(android::lookup(uid, "activity", true, 2868, false));
+        expectActivityBinding(uid);
+        const auto identity = cm17::CurrentBootBindingIdentity(uid);
+        assert(identity.packages == std::vector<std::string>{pkg});
+        assert(identity.audit == "single[" + pkg + "]");
+        assert(cm17::CurrentBootPackage(uid).empty());
+        const auto allowed = "app find activity uid=" + std::to_string(uid) +
+                " pid=42 pkg=unknown allowed=1 binding=" + identity.audit + "\n";
+        assert(auditText().find(allowed) != std::string::npos);
+        previous = uid;
+    }
+    close(android::cm17_audit);
+}
+''', sanitize=True)
+
+    def test_photopicker_requires_unique_system_identity_and_trusted_de_directory(self):
+        run_lookup(r'''
+int main() {
+    startAudit();
+    const std::string pkg = "com.android.photopicker";
+    const auto reject = [](uid_t uid, const std::string& data) {
+        publish(data);
+        assert(cm17::CurrentBootBindingIdentity(uid).empty());
+        assert(!android::lookup(uid, "activity"));
+    };
+    for (uid_t other : {1001, 1027, 1068, 1073, 2000, 9999, 20000, 99000, 110095}) {
+        reject(other, snapshot(other, {pkg}));
+    }
+    constexpr uid_t uid = 10095;
+    for (const auto& near : {pkg + ".extra", "x" + pkg, pkg.substr(0, pkg.size() - 1)}) {
+        reject(uid, snapshot(uid, {near}));
+    }
+    for (const auto* extra : {"com.example.other", "com.android.providers.media.module"}) {
+        reject(uid, snapshot(uid, {pkg, extra}));
+        reject(uid, snapshot(uid, {extra, pkg}));
+    }
+    const auto good = snapshot(uid, {pkg});
+    reject(uid, good + good);
+    reject(uid, good + row(uid + 1, pkg));
+    reject(uid, good + "partial\n");
+    reject(uid, good + field(row(uid + 1, "com.example.other"), 7, "37x"));
+    reject(uid, field(good, 1, "010095"));
+    reject(uid, field(good, 7, "9223372036854775808"));
+    for (const auto* origin : {"@product", "@null", "@system.extra", "com.example.installer"}) {
+        reject(uid, field(good, 9, origin));
+    }
+    for (const auto& path : {"/data/user/0/../0/" + pkg, "/data/user/1/" + pkg,
+                             "/data/user/0/" + pkg + ".extra", std::string("null")}) {
+        reject(uid, field(good, 3, path));
+    }
+    const auto de = "/data/user_de/0/" + pkg;
+    cm17::directories.erase(de);
+    reject(uid, good);
+    directory(uid + 1, pkg);
+    reject(uid, good);
+    for (mode_t mode : {S_IFDIR | 0770, S_IFDIR | 0702, S_IFDIR | 0600,
+                        S_IFDIR | 01700, S_IFREG | 0700, S_IFLNK | 0700}) {
+        cm17::directories[de] = {uid, mode};
+        reject(uid, good);
+    }
+    close(android::cm17_audit);
+}
+''', sanitize=True)
+
+    def test_media_provider_gets_only_activity_and_permission_checker(self):
+        run_lookup(r'''
+int main() {
+    startAudit();
+    const std::string pkg = "com.android.providers.media.module";
+    uid_t previous = 0;
+    for (uid_t uid : {10091, 10000, 19999}) {
+        const auto data = snapshot(uid, {pkg});
+        publish(frameworkRow() + data + noDataRow());
+        if (previous) assert(!android::lookup(previous, "permission_checker"));
+        assert(android::lookup(uid, "activity"));
+        assert(android::lookup(uid, "permission_checker"));
+        const auto allowed = "app find permission_checker uid=" + std::to_string(uid) +
+                " pid=42 pkg=unknown allowed=1 binding=single[" + pkg + "]\n";
+        assert(auditText().find(allowed) != std::string::npos);
+        assert(!android::lookup(uid, "permission_checker", false));
+        assert(!android::lookup(uid, "permission_checker", true, 1));
+        // The r2 bindApplication cache has permissionmgr, not permission_checker.
+        // Do not extend the direct lookup grant to either a related or a near name.
+        for (const auto* service : {"uri_grants", "device_lock", "device_policy",
+                                    "appwidget", "overlay", "netstats", "permissionmgr",
+                                    "permission", "permission_checker.extra"}) {
+            assert(!android::lookup(uid, service));
+        }
+        assert(android::FindBootService(uid, 42, "permission_checker", true));
+        assert(!android::FindBootService(uid, 1, "permission_checker", true));
+        previous = uid;
+    }
+    const auto good = snapshot(10091, {pkg});
+    for (const auto& bad : {good + row(10091, "com.example.extra"),
+                            field(good, 9, "@product"),
+                            field(good, 3, "/data/user/0/" + pkg + ".extra")}) {
+        publish(bad);
+        assert(!android::lookup(10091, "permission_checker"));
+    }
+    close(android::cm17_audit);
+}
+''', sanitize=True)
+
     def test_only_the_affected_package_groups_get_their_published_dependencies(self):
         run_lookup(r'''
 int main() {
@@ -534,9 +708,19 @@ int main() {
                 std::pair{"appwidget", "com.android.quicksearchbox"},
                 std::pair{"overlay", "com.android.documentsui"},
                 std::pair{"netd", "com.android.networkstack"},
+                std::pair{"netstats", "com.android.networkstack"},
                 std::pair{"dnsresolver", "com.android.networkstack"}}) {
-            const bool expected = std::find(group.packages.begin(), group.packages.end(),
-                                            required) != group.packages.end();
+            // I11o: DownloadProvider, the phone provider and Contacts' SdnProvider
+            // failed their own read/write checks after binding. Their clients do
+            // not need permission_checker merely because they received an error.
+            const auto has = [&](const char* pkg) {
+                return std::find(group.packages.begin(), group.packages.end(), pkg)
+                        != group.packages.end();
+            };
+            const bool expected = has(required) ||
+                    (std::string_view(service) == "permission_checker" &&
+                     (has("com.android.providers.downloads") || has("com.android.contacts") ||
+                      has("com.android.phone") || has("com.android.providers.media.module")));
             assert(android::lookup(group.uid, service) == expected);
             assert(!android::lookup(group.uid, service, false));
             assert(!android::lookup(group.uid, service, true, 1));
@@ -546,13 +730,36 @@ int main() {
             assert(!android::QueryBootGraphics(group.uid, 42, service, true));
             if (expected) {
                 const uid_t uid = group.uid;
+                cm17::auditFails = true;
+                assert(!android::lookup(uid, service));
+                cm17::auditFails = false;
+                android::enabled = false;
+                assert(!android::lookup(uid, service));
+                android::enabled = true;
+                directory(uid, "com.example.extra");
                 publish(data + row(uid, "com.example.extra"));
                 assert(!android::lookup(uid, service));
-                publish(data);
-                const auto path = std::string("/data/user_de/0/") + required;
-                cm17::directories[path].owner = uid + 1;
-                assert(!android::lookup(uid, service));
-                cm17::directories[path].owner = uid;
+                for (const auto& pkg : group.packages) {
+                    auto partial = data;
+                    const auto member = row(uid, pkg);
+                    partial.erase(partial.find(member), member.size());
+                    publish(partial);
+                    assert(!android::lookup(uid, service));
+                    publish(partial + row(uid, "com.example.extra"));
+                    assert(!android::lookup(uid, service));
+                    publish(data + member);
+                    assert(!android::lookup(uid, service));
+                    publish(partial + field(member, 9, "@product"));
+                    assert(!android::lookup(uid, service));
+                    publish(data);
+                    const auto path = "/data/user_de/0/" + pkg;
+                    cm17::directories[path].owner = uid + 1;
+                    assert(!android::lookup(uid, service));
+                    directory(uid, pkg);
+                    cm17::directories[path].mode = S_IFDIR | 0777;
+                    assert(!android::lookup(uid, service));
+                    directory(uid, pkg);
+                }
             }
         }
     }
@@ -560,17 +767,58 @@ int main() {
                              "com.android.networkstack.tethering"}));
     assert(!android::lookup(10431, "netd"));
     assert(!android::lookup(10431, "dnsresolver"));
+    assert(!android::lookup(10431, "netstats"));
     for (const auto& group : bindings()) {
-        if (group.uid < 10000 || group.uid > 19999) continue;
         publish(snapshot(group.uid, group.packages));
+        // Low UIDs use only the explicit routes in ServiceManager, even when
+        // their complete package group qualifies for an activity lookup.
+        const bool app = group.uid >= 10000 && group.uid <= 19999;
+        const bool media = group.packages ==
+                std::vector<std::string>{"com.android.providers.media.module"};
         for (const auto& service : {"device_lock", "device_policy", "uri_grants"}) {
-            assert(android::lookup(group.uid, service));
+            assert(android::lookup(group.uid, service) == (app && !media));
             assert(!android::lookup(group.uid, service, false));
         }
     }
+    publish(snapshot(10123, {"com.android.messaging"}));
+    assert(!android::lookup(10123, "permission_checker"));
+    publish(snapshot(10123, groups.front().packages));  // Phone packages require the radio UID.
+    assert(!android::lookup(10123, "permission_checker"));
+    publish(snapshot(1001, {"com.android.contacts"}));
+    assert(!android::lookup(1001, "permission_checker"));
     publish(snapshot(10123, {"com.example.other"}));
-    for (const auto& service : {"device_lock", "device_policy", "uri_grants"}) {
+    for (const auto& service : {"device_lock", "device_policy", "uri_grants", "permission_checker"}) {
         assert(!android::lookup(10123, service));
+    }
+    close(android::cm17_audit);
+}
+''', sanitize=True)
+
+    def test_permission_checker_service_name_and_provider_uid_changes(self):
+        run_lookup(r'''
+int main() {
+    startAudit();
+    for (const auto& group : bindings()) {
+        const auto& packages = group.packages;
+        const bool radio = group.uid == 1001;
+        const auto has = [&](const char* pkg) {
+            return std::find(packages.begin(), packages.end(), pkg) != packages.end();
+        };
+        if (!radio && !has("com.android.providers.contacts") &&
+            !has("com.android.providers.downloads") && !has("com.android.contacts")) continue;
+        uid_t old = 0;
+        for (uid_t uid : {group.uid, 10000u, 19999u}) {
+            publish(snapshot(uid, packages));
+            if (old) assert(!android::lookup(old, "permission_checker"));
+            assert(android::lookup(uid, "permission_checker") == (!radio || uid == 1001));
+            for (const auto& name : {std::string("Permission_checker"),
+                                    std::string("permission_checker "),
+                                    std::string("permission_checker.extra"),
+                                    std::string("permission_checker\0x", 20)}) {
+                assert(!android::lookup(uid, name));
+            }
+            old = uid;
+        }
     }
     close(android::cm17_audit);
 }

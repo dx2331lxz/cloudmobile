@@ -39,30 +39,58 @@
 | [网络统计版本与进度](../../aosp/test_netbpf_version.py) | 3 | 0 | 原版版本首行、内存表共享、统计服务注册及后续阶段 |
 | [离线 CLAT](../../aosp/test_clat.py) | 2 | 0 | 原始诊断、不可用接口注册与库映射观察 |
 | [离线内存表](../../aosp/test_offline_maps.py) | 7 | 0 | 工厂调用、输入摘要、非目标路径及链接拒绝 |
-| [NAS 离线组件](../../aosp/test_nas_offline.py) | 27 | 0 | 联合模式、Binder 查询与真实服务归属、断网、软件音频、APEX、用户初始化、堆配置、PSI 与小部件声明 |
+| [NAS 离线组件](../../aosp/test_nas_offline.py) | 28 | 0 | 联合模式、Binder 查询与真实服务归属、断网、软件音频、APEX、用户初始化、堆配置、PSI 与小部件声明 |
 | [NAS 备用闹钟](../../aosp/test_nas_alarm.py) | 4 | 0 | Handler 分发与驱动状态读取边界、接收端与进程身份 |
 | [NAS 内存统计](../../aosp/test_nas_vmap.py) | 3 | 0 | VMAP_STACK 与 GPU 读取分支、原始输入和错误路径 |
 | [NAS 用户目录](../../aosp/test_nas_vold.py) | 3 | 0 | 用户 0 路径、APEX 清单与运行环境反例 |
 | [NAS 桌面数据](../../aosp/test_nas_installd.py) | 3 | 0 | 标签预读、ENOENT 与 ENODATA、包名、身份和目录属主 |
 | [NAS 输入法与审计](../../aosp/test_nas_ime.py) | 2 | 0 | 实时包身份、目录属主、服务发布、查询边界与四种编译配置下的调用方审计 |
 | [NAS 已知图层](../../aosp/test_nas_layer.py) | 7 | 0 | 原始截屏格式、双色图层坐标、全帧比对、单像素错误和移除后恢复 |
-| [NAS DropBox](../../aosp/test_nas_dropbox.py) | 8 | 0 | 早期错误上报、系统进程身份、合并修剪、应用崩溃报告排队及失败传播。Android 运行态单独验收 |
+| [NAS DropBox](../../aosp/test_nas_dropbox.py) | 9 | 0 | 早期错误上报、系统进程身份、合并修剪、应用崩溃报告排队、异步执行与失败传播。Android 运行态单独验收 |
 | [NAS 快捷方式位图等待](../../aosp/test_nas_shortcut_wait.py) | 3 | 0 | 源码摘要、变换边界和输出隔离。保留排入位图后的原有等待与中断处理 |
 | [NAS 应用存储](../../aosp/test_nas_app_storage.py) | 6 | 0 | MediaProvider 所需的父目录、私有临时卷、权限和初始化次序 |
-| [NAS 应用绑定](../../aosp/test_nas_boot_bind.py) | 15 | 0 | 仅已发布服务、完整包组、目录属主、名单解析、拒绝反例、审计与离线 stats 按需启动边界 |
+| [NAS 应用绑定](../../aosp/test_nas_boot_bind.py) | 20 | 0 | 相册选择器和 shell 仅查 activity、独立媒体包仅查 activity 与 permission_checker、已发布服务、完整包组、提供者与网络栈查询、目录属主、名单解析、拒绝反例、审计与离线 stats 按需启动边界 |
 | [NAS 网络管理就绪](../../aosp/test_nas_network_ready.py) | 2 | 0 | 仅处理启动时默认防火墙拒绝，核对源码和差分生成 |
 | [NAS 离线配置](../../aosp/test_nas_profile.py) | 5 | 0 | 对照分阶段和集成实例的选项，核验为辅助容器预留的额度，拒绝错误的 CPU 列表、额外参数和部分输出 |
 | [集成镜像桌面](../../aosp/test_nas_desktop.py) | 14 | 0 | 只读核对启动、单一进程、用户 0、设备解锁、亮屏、应用和真实窗口。区分唤醒前、上滑前和桌面，拒绝过渡状态、冲突及查询失败 |
-| [桌面上滑与回执](../../aosp/test_nas_welcome.py) | 16 | 0 | 两端脚本联动，覆盖请求发出后界面变化、确认时效、错序、失败回执、最多三次及桌面零上滑 |
-| [启动身份](../../aosp/test_nas_boot.py) | 4 | 0 | 首次有效进程、PID 复用或替换、属性读取失败与空值 |
+| [桌面唤醒与回执](../../aosp/test_nas_welcome.py) | 28 | 0 | 两端脚本共用模拟时钟，运行真实余量循环、逐包回读、stat 字段解析和窗口检查。覆盖总时限、进程复用、熄屏重唤醒、请求期间界面变化、确认时效、错序、失败回执、最多三次及桌面零上滑 |
+| [启动身份与分批恢复](../../aosp/test_nas_boot.py) | 9 | 0 | Launcher3 前台信号、两批启用顺序、首批时限与第二批剩余时间、启用前余量变化、原进程复核、启停回读、末包后触限、首次有效进程、PID 复用或替换、属性读取失败与空值 |
 | [启动记录与截图](../../aosp/test_nas_evidence.py) | 3 | 0 | 启动日志与五个进程身份一致，拒绝黑屏、截断和错误格式，核对像素无损 |
 | [前台运行与停止](../../aosp/test_nas_supervisor.py) | 8 | 0 | 模拟组装中断、宿主或容器命名空间及文件身份查询失败、主 cgroup 消失前最后一次完整采样、最后时刻容器退出、资源删除失败、回收顺序及容器退出码 |
 | [容器存活](../../aosp/test_nas_live.py) | 6 | 0 | 五进程 PID 与启动时刻、动画重启、ADB、任务和内存事件。正常休眠和切换应用时后台存活检查仍可通过 |
-| **基础合计** | **287** | **3** | 285 项 Python 与 2 项 C++ 公开用例。sanitizers 重复执行同样的 2 项 C++ 用例。下文的 r2 源码对照另计 |
+| **基础合计** | **311** | **3** | 309 项 Python 与 2 项 C++ 公开用例。基础 Python 共 312 项，其中 3 项依赖私有库。sanitizers 重复执行同样的 2 项 C++ 用例。另计 11 项 r2 JVM 差分 |
 
 另有 [5 项 Rust 用户初始化状态测试](../../aosp/container17/diagnostic/nas/README.md#用户-0-首次初始化)和 1 项指定 `CM17_INSTALLD_R2_ROOT` 后运行的 installd 源码差分，2026-12-16 独立通过，未计入表中合计。
 
 快捷方式位图等待另有[独立 r2 JVM 对照](../container17/progress.md#2026-12-17--m1-03-服务就绪与应用绑定)。原版和候选各通过 12 项行为测试，未计入公开合计。Android 安装态和任务余量单列验收。
+
+2026-12-28 的 [M1-03 启动时限回归](../container17/progress.md#i12r-共享截止时间)中，启动与唤醒 37/37。两端在同一时钟下拒绝超时启包和超时 home，保留第 59 秒成功路径。原套件漏过的第二批 600 秒、漏媒体回读、设置后未复核进程、误读 stat 启动时刻四类改动均被检出。锁定清单与 lint 通过，323 项 Python 中 320 项通过，3 项缺私有输入跳过，Debug 与 sanitizers CTest 各 2/2。
+
+[NAS 整机复验](../container17/progress.md#i12s-整机复验)使用同一修复镜像的两份独立空白数据。I12r 在首批恢复前触发一次任务限额。I12s 提前结束可选 PSS 采样，第 113、265、266 秒桌面检查通过，复拍间隔 150.807 秒。38/38 绑定、服务、媒体集合 MIME、零限额、零 OOM 和回收通过。主峰值 504/504。整机覆盖正常启动，超时边界在主机模拟。测试变更待独立复核。
+
+2026-12-28 的 [M1-03 I12q 复验](../container17/progress.md#i12q-启动顺序复验)确认镜像内四份桌面脚本与当时工作区一致。旧顺序在 Launcher3 前台确认超时时已启用 7 包，新顺序只启用 5 包。启动与唤醒 29/29，旧顺序及四项模拟缺陷均被检出。lint 通过，含 r2 差分的 Python 315 项中 312 项通过、3 项缺私有输入跳过，Debug 与 sanitizers CTest 各 2/2。NAS 同镜像新空白副本在 102、254、255 秒通过检查，复拍间隔 150.839 秒，37/37 绑定。与 I12p 相比只少一次 DeviceLockController 启动。集合 MIME、服务、主辅零限额、零 OOM 和回收通过。[独立测试](../container17/progress.md#启动时限与测试复核)已核实两轮证据并发现启动超时问题。
+
+2026-12-28 的 [M1-03 I12p 整机自测](../container17/progress.md#i12p-同轮验收)在 I12k 私有延迟启用配置上只替换 Zygote 所在的 64 位运行库与服务管理器。I12o 反例检出 shell 未绑定，I12p 的 31 个进程名与 I12o 一致，38 次启动按原 SystemServer、PID、进程名和次数全部匹配。shell 的 activity 查询获准，原生 capset 错误为 0。93、245、246 秒三次检查、150.807 秒复拍、服务、解锁、精确集合 MIME、主辅零限额、零 OOM 与回收同轮通过。仅验证本次裁剪副本。
+
+本轮主机离线与绑定测试 48/48，lint 通过，Python 311 项通过、3 项缺私有输入跳过，Debug 和 sanitizers CTest 各 2/2。未覆盖独立验证、审查、正式控制台及同镜像重复验收。
+
+2026-12-28 的 [M1-03 进程内存对照](../container17/progress.md#2026-12-28--issue-8-启动早期内存构成采样)使用三个独立空白断网副本和同一 I12k 镜像。均通过五进程、桌面复拍、服务与网络、媒体双进程绑定、UID 1000 集合 MIME 和回收。每轮仅 shell 未绑定。进程记录按容器内 UID 0 读取，要求 PID 和启动时刻不变且 PSS 分类完整。
+
+| 轮次 | 桌面检查秒数 | 进程采样组 / 有效记录 | 主内存 max | 绑定 / 启动 | 覆盖限制 |
+|---|---|---:|---:|---:|---|
+| [I12m](../container17/progress.md#i12m-进程采样与限额时序) | 102、254、255 | 56 / 169 | 933 | 36 / 37 | 首次五进程组晚于触限，进程 I/O 数据不完整 |
+| [I12n](../container17/progress.md#i12n-批量读取与启动阶段对照) | 82、243、244 | 184 / 762 | 187 | 35 / 36 | 进程采样止于首包恢复，查询窗口内 max 增加 173 |
+| [I12o](../container17/progress.md#i12o-延长到常规包恢复) | 120、271、273 | 225 / 943 | 0 | 38 / 39 | 资源与 MIME 同轮通过，高任务数时跳过 208 次进程读取，未验证重复稳定性 |
+
+三轮主辅任务限额、OOM、OOM kill 和组 kill 均为 0。仅 I12o 主辅内存限额也为 0。工作区主机 lint 和两套 CTest 通过。私有镜像未包含工作区另有的 shell 与 Zygote 修改，独立会话测试和审查待核验。
+
+2026-12-28 的 [M1-03 媒体包延迟启用](../container17/progress.md#2026-12-28--issue-8-延迟启用媒体包)补录 I12i、I12j 原顺序对照，私有候选以 I12k 实测。I12k 的三次桌面检查、150.806 秒复拍、原五进程身份、媒体与选择器绑定及精确集合 MIME 通过。内存 max 在查询前后及结束时均为 1260，零限额验收失败，shell 未绑定。随后 I12l 在同一镜像和配额下完成阶段化 cgroup 构成采样，180、336、338 秒完成桌面检查，复拍间隔 150.960 秒，主峰值 496 个任务，最终内存 max 为 9309。首次非零事件前 `file` 约 664 MiB、`anon` 约 308 MiB、`shmem` 约 56 MiB、`kernel` 约 28 MiB。I12l 的自定义 MIME 探针因包装目录遗漏 `image.id` 退出 1，未覆盖 MIME 验收。工作区主机用例与私有候选整机验证分开计，未做独立会话验证。
+
+2026-12-28 的 [M1-03 集合 MIME 对照](../container17/progress.md#2026-12-28--issue-8-媒体集合类型对照)在 I11w 的原生查询测试中复现拒绝。工作区绑定 20/20 通过。另用 I12f 的实际构建输入运行适用的 19 项，并单验 UID 2000 仍不能直接查询 activity 和 permission_checker。I12e 和 I12g 分别使用独立空白断网副本，UID 1000 只查 `content://media/internal/images/media` 的类型。两次命令均退出 0，旧策略报空指针且探针退出 3，媒体策略返回唯一的 `Result: vnd.android.cursor.dir/image`，审计匹配且探针退出 0。I12h 更换空白实例后再次通过，查询前后内存 max 均为 805。三轮内存 max 分别为 769、558、805，均未满足零限额条件。主机锁定清单、lint（303 项基础 Python 加 11 项 r2 JVM 差分，共 311 项通过、3 项私有输入跳过）、Debug 与 sanitizers CTest 各 2/2 通过。未做独立会话验证。
+
+2026-12-26 的 [I11w 至 I12d 主机与运行复核](../container17/progress.md#2026-12-26--issue-8-mime-独立调用方复验)使用 JDK 17、项目 LLVM 和同版 r2 网络管理源码。I11w 的应用绑定 19 项通过，镜像增量构建与回读通过。I11x 因 `memory.events max=380` 不计入零限额验收。I11y 桌面复拍、相册选择器绑定和独立媒体模块绑定通过。I12d 以新空白目录完成桌面检查和 UID 1000/2000 调用方隔离。UID 1000 的包组与服务审计通过，但集合 MIME 查询在服务端 `PermissionCheckerManager` 空对象处失败。UID 2000 的 activity 审计被拒绝。I12d 因 `memory.events max=308` 不计入零内存限额验收。
+
+2026-12-25 的 [I11s 主机检查](../container17/progress.md#2026-12-25--issue-8-提供者查询与报告复核)使用 JDK 17、LLVM 和已核实的 r2 网络管理源码。Python 305 项中 302 项通过、3 项因缺少私有输入跳过，Debug CTest 2 项通过。I11r 相同原生代码的 sanitizers CTest 2 项通过。真实桌面复拍失败，单列在实验台账。
 
 2026-12-20 的 I11o 主机检查：指定 JDK 17、项目 LLVM 与已核实的 r2 网络管理源码后，Python 299 项中 296 项通过，3 项缺私有应用库跳过；Debug 和 sanitizers 各 2 项 CTest 通过。同轮更新了 `app_queries.h` 的单包名单、UID 1027/2000 身份和 `uri_grants`/`device_lock`/`device_policy` 查询；`test_nas_boot_bind.py` 15 项通过，并新增这三项服务的已发布正例、未发布拒绝和未知包拒绝断言。`offline_dns.py` 的 `bindingQuery` 已与 I11m 构建脚本对齐。UID 1027/2000 的单包条目只在 `app_queries.h` 中，I11o 实际运行的 UID 门未路由这两项。整机结果见[进度台账](../container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
 
@@ -72,7 +100,7 @@
 build/venv/bin/python tools/check.py --lint
 ```
 
-公开模式忽略两个私有应用库环境变量。基础 Python 检查有 288 项，其中 285 项应通过，3 项依赖私有应用库。用 `CM17_NETWORK_READY_SOURCE` 指定已核实的 Android 17 r2 原始 `NetworkManagementService.java` 后，另执行[网络管理就绪的 11 项 JVM 差分检查](../../aosp/test_nas_network_ready_runtime.py)。未提供 r2 源码时，允许 JVM 对照整组跳过。指定路径错误、摘要不匹配或源码已就绪但 JDK 不可用时，检查失败。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
+公开模式忽略两个私有应用库环境变量。基础 Python 检查共 312 项，其中 309 项通过，3 项依赖私有输入跳过。用 `CM17_NETWORK_READY_SOURCE` 指定已核实的 Android 17 r2 原始 `NetworkManagementService.java` 后，另执行[网络管理就绪的 11 项 JVM 差分检查](../../aosp/test_nas_network_ready_runtime.py)。未提供 r2 源码时，允许 JVM 对照整组跳过。指定路径错误、摘要不匹配或源码已就绪但 JDK 不可用时，检查失败。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
 
 ### 本地完整模式
 
@@ -84,7 +112,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个应用库输入都存在，基础合计的 290 项用例均应通过，其中 Python 288 项、C++ 2 项。可另行启用 r2 源码差分。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个应用库输入都存在，基础合计的 314 项用例均应通过，其中 Python 312 项、C++ 2 项。可另行启用 r2 源码差分。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 

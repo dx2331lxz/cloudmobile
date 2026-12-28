@@ -94,22 +94,35 @@ inline std::string CurrentBootPackage(uid_t uid) {
 }
 
 inline bool NetworkBootService(std::string_view service) {
-    return service == "netd" || service == "dnsresolver";
+    // Tethering registers offload statistics providers through NetworkStatsManager.
+    return service == "netd" || service == "dnsresolver" || service == "netstats";
 }
 
 // This identity represents every package sharing the Binder caller's UID. It
 // never identifies a process by cmdline and is separate from BootPackage.
 struct BootBinding {
-    enum class Kind { App, Contacts, Search, Network, Documents };
+    enum class Kind {
+        App,
+        ActivityOnly,
+        PermissionChecker,
+        MediaProvider,
+        Search,
+        Network,
+        Documents,
+    };
     std::vector<std::string> packages;
     std::string audit;
     Kind kind = Kind::App;
 
     bool empty() const { return packages.empty(); }
     bool allows(std::string_view service) const {
+        if (kind == Kind::ActivityOnly) return !empty() && service == "activity";
+        if (kind == Kind::MediaProvider) {
+            return !empty() && (service == "activity" || service == "permission_checker");
+        }
         return !empty() && (service == "activity" || service == "uri_grants" ||
                             service == "device_lock" || service == "device_policy" ||
-                            (kind == Kind::Contacts && service == "permission_checker") ||
+                            (kind == Kind::PermissionChecker && service == "permission_checker") ||
                             (kind == Kind::Search && service == "appwidget") ||
                             (kind == Kind::Documents && service == "overlay") ||
                             (kind == Kind::Network && NetworkBootService(service)));
@@ -219,24 +232,29 @@ inline BootBinding BootBindingIdentity(std::string_view data, uid_t uid) {
     const bool network = uid == 1073 &&
             matches({"com.android.networkstack", "com.android.cellbroadcastservice",
                      "com.android.networkstack.tethering"});
-    const bool shared = contacts || network ||
-            (uid == 1001 && matches({"com.android.phone", "com.android.providers.telephony",
-                                    "com.android.mms.service", "com.android.ons", "com.android.stk"})) ||
-            (app && matches({"com.android.providers.downloads", "com.android.providers.downloads.ui",
-                             "com.android.mtp", "com.android.soundpicker"}));
-    bool single = (uid == 1068 && matches({"com.android.se"})) ||
+    const bool phone = uid == 1001 &&
+            matches({"com.android.phone", "com.android.providers.telephony",
+                     "com.android.mms.service", "com.android.ons", "com.android.stk"});
+    const bool downloads = app &&
+            matches({"com.android.providers.downloads", "com.android.providers.downloads.ui",
+                     "com.android.mtp", "com.android.soundpicker"});
+    const bool shared = contacts || network || phone || downloads;
+    // PhotopickerDeviceConfigReceiver only needs ActivityThread.attach here.
+    const bool picker = app && matches({"com.android.photopicker"});
+    // r2 checks GET_ANY_PROVIDER_TYPE in the provider process even for SYSTEM_UID.
+    const bool media = app && matches({"com.android.providers.media.module"});
+    bool single = picker || media || (uid == 1068 && matches({"com.android.se"})) ||
                   (uid == 1027 && matches({"com.android.nfc"})) ||
                   (uid == 2000 && matches({"com.android.shell"}));
-    // Java attach failures observed in the blank offline boot, plus the
-    // separately observed MediaProvider child. They have a separate policy from
-    // the desktop's BootApp grants.
+    // Java attach failures observed in the blank offline boot have a separate
+    // policy from the desktop's BootApp grants.
     if (app && members.size() == 1) {
         for (auto pkg : {"com.android.quicksearchbox", "com.android.externalstorage",
                          "android.ext.services", "com.android.devicelockcontroller",
                          "com.android.providers.calendar", "com.android.traceur",
                          "com.android.documentsui", "com.android.managedprovisioning",
                          "com.android.statementservice", "com.android.calendar",
-                         "com.android.providers.media.module", "com.android.contacts",
+                         "com.android.contacts",
                          "com.android.camera2", "com.android.cellbroadcastreceiver.module",
                          "com.android.devicediagnostics", "com.android.federatedcompute.services",
                          "com.android.healthconnect.controller",
@@ -255,7 +273,14 @@ inline BootBinding BootBindingIdentity(std::string_view data, uid_t uid) {
     audit += ']';
     // The services still perform their own caller and operation checks.
     auto kind = BootBinding::Kind::App;
-    if (contacts) kind = BootBinding::Kind::Contacts;
+    if (picker || (uid == 2000 && matches({"com.android.shell"}))) {
+        kind = BootBinding::Kind::ActivityOnly;
+    }
+    // ContentProvider enforces the client's read/write permissions in the provider UID.
+    if (contacts || phone || downloads || (app && matches({"com.android.contacts"}))) {
+        kind = BootBinding::Kind::PermissionChecker;
+    }
+    if (media) kind = BootBinding::Kind::MediaProvider;
     if (app && matches({"com.android.documentsui"})) kind = BootBinding::Kind::Documents;
     if (app && matches({"com.android.quicksearchbox"})) kind = BootBinding::Kind::Search;
     if (network) kind = BootBinding::Kind::Network;
