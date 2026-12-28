@@ -89,22 +89,17 @@ getprop() {
                     self.assertEqual([(Path(tmp) / key).read_text().strip()
                                       for key in keys if (Path(tmp) / key).exists()], ["1", "0", "0.1"])
 
-    def test_cache_advice_requires_two_matching_read_only_volumes(self):
+    def test_reclaim_is_scoped_to_boot_and_must_finish(self):
         source = BOOT.read_text()
-        self.assertIn("advise_boot_cache() {", source)
-        guard = source.split("advise_boot_cache() {", 1)[1].split("    read -r before", 1)[0]
-        guard = "check() {\n" + guard.replace("/proc/self/mountinfo", "mountinfo") + "\n}\ncheck"
-        tag = "cm17-desk-01234567-abcd-4321-abcd-012345678901"
-        apex = f"1 2 3:4 /x/volumes/{tag}-apex/_data /apex ro,relatime - ext4 root rw\n"
-        jars = f"2 2 3:4 /x/volumes/{tag}-system-framework/_data /system/framework ro,nodev - ext4 root rw\n"
-        for mounts in (apex + jars, jars + apex, apex, jars, apex + jars * 2,
-                       apex + jars.replace("ro,", "rw,"), apex + jars.replace("0123", "4567"),
-                       apex.replace("volumes", "other") + jars, apex + jars.replace("-system-", "-data-"),
-                       apex + jars + apex.replace(" /apex ", " /apex/nested ")):
-            with self.subTest(mounts=mounts), tempfile.TemporaryDirectory() as tmp:
-                (Path(tmp) / "mountinfo").write_text(mounts)
-                result = subprocess.run(["/bin/bash", "-eu", "-c", guard], cwd=tmp, timeout=3)
-                self.assertEqual(result.returncode, int(mounts not in (apex + jars, jars + apex)))
+        steps = ('expect "$scope" stat -c %d:%i /sys/fs/cgroup',
+                 '/system/bin/cm17-boot-cache "$scope" &', 'cache_pid=$!',
+                 'wait_for 10 test -f "$state/cache.running"', 'start_service zygote_secondary',
+                 'echo "cm17-desktop home_cs=$now"', 'touch "$state/cache.stop"',
+                 'wait "$cache_pid"', 'touch "$state/ready"')
+        offsets = [source.find(step) for step in steps]
+        self.assertNotIn(-1, offsets)
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertNotIn('advise_boot_cache', source)
 
     def test_restore_needs_headroom_before_enabling_packages(self):
         source = BOOT.read_text()

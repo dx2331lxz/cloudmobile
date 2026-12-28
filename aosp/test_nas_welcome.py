@@ -132,6 +132,10 @@ sh() {
 
 BOOT = r"""
 exec 5<boot.clock
+# This excerpt begins after the boot cache helper started. Use a real child
+# so the original wait must reject its failure even after a valid home.
+(test "$FAULT" != cache) &
+cache_pid=$!
 state=.
 server=203
 focus=
@@ -527,6 +531,7 @@ class NasWelcomeTests(unittest.TestCase):
 
     def test_boot_does_not_swipe_on_home(self):
         self.assertEqual(self.boot(["home"]), BOOT_START + ["live"])
+        self.assertEqual(self.boot(["home"], "cache"), BOOT_START)
 
     def test_boot_rechecks_identity_after_confirmation_before_input(self):
         for request, turn in (("asleep", "wake"), ("shade1", "1")):
