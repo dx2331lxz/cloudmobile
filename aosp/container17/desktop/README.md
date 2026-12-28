@@ -55,6 +55,41 @@ image=$(bash "$desktop/build.sh" "$runtime")
 
 [合成工具](assemble.py) 锁定三份输入的完整摘要。[构建脚本](build.sh) 核验运行层并只向从未启动的副本复制入口和健康检查。新镜像使用独立 ID。修改任一输入后需重新核验来源、导出、进程身份和冷启动。
 
+## 从私有镜像仓库恢复桌面
+
+以 PR #9 验收的 I12r 镜像为例。完整镜像和启动器分别保存在同一私有仓库。标签中的 `d56771ed3b61` 是 Docker 镜像 ID 的前 12 位。恢复时使用下表的完整清单摘要锁定两个版本。镜像用 Docker 拉取，启动器是包含一个压缩包的 OCI 制品，用 `regctl artifact get` 下载。
+
+| 内容 | 标签 | 清单摘要 |
+|---|---|---|
+| Android 17 离线桌面，linux/amd64，37 层 | `android17-desktop-d56771ed3b61` | `sha256:f631ad7a1fd596c624834f53c99d30337ee5f7e937c33b2cb8d15d3bc83d15cb` |
+| 配套启动器 | `android17-desktop-d56771ed3b61-launcher` | `sha256:dab4218ebf8865c5ade3f0d29dd26c57e708bf50daec5ee7b0a9f0796ea77e55` |
+
+在符合[启动条件](#启动)的原 NAS 上，以 UID 1000 使用 Bash。先为 Docker 和 regctl 配置私有仓库读取权限，将 `CM17_REPOSITORY` 设为含主机名和仓库路径、不带标签的仓库名。下载阶段需要宿主机能访问仓库，Android 实例仍保持断网。
+
+```bash
+set -euo pipefail
+umask 077
+export DOCKER_HOST=unix:///var/run/docker.sock
+unset DOCKER_CONTEXT
+repo=${CM17_REPOSITORY:?请指定私有镜像仓库}
+image_ref="$repo@sha256:f631ad7a1fd596c624834f53c99d30337ee5f7e937c33b2cb8d15d3bc83d15cb"
+launcher_ref="$repo@sha256:dab4218ebf8865c5ade3f0d29dd26c57e708bf50daec5ee7b0a9f0796ea77e55"
+image_id=sha256:d56771ed3b616daee5af26dbec7bcda8f0ba93a5d3c3e2486156ade1abcc92db
+work=$(mktemp -d "$PWD/android17-desktop.XXXXXXXX")
+cd "$work"
+docker pull "$image_ref"
+test "$(docker image inspect -f '{{.Id}}' "$image_ref")" = "$image_id"
+regctl artifact get "$launcher_ref" > android17-desktop-launcher.tar.gz
+echo '806dd315431e4d3b788d98139ae9209dc9188cdf452a8f5867b4b5bbf84d3cfb  android17-desktop-launcher.tar.gz' | sha256sum -c -
+tar -xzf android17-desktop-launcher.tar.gz
+sha256sum -c launcher.sha256
+test "$(cat image.id)" = "$image_id"
+```
+
+校验通过后，在该目录运行 `./start.sh` 进入桌面，或用 `./start.sh --check` 做[冷启动验收](#冷启动验收与恢复)。启动器只使用本机的指定镜像，缺少镜像时会尝试加载同目录的[私有离线包](#私有离线包)。从仓库恢复时请先拉取镜像，压缩包中的 `image.sha256` 只校验离线归档 `android17-desktop.tar.gz`。回退时在新目录取回同一旧版本的镜像与启动器，保留原有目录。
+
+启动器取自合并提交 `ca051309fd6cc9bc51b157b1ea1a95b2ab294f4c`，其中 `run.sh` 的 SHA-256 为 `3f8d94ff772a6b3ee03ce21296bd0c801f6c858c29a2b52e022aba200ed45a31`。仓库回读和脚本校验只确认交付内容。原 NAS 的冷启动结果及资源限制见 [PR #9 独立复核](https://github.com/dx2331lxz/cloudmobile/pull/9)。
+
 ## 私有离线包
 
 在同一 NAS 上，`bash "$desktop/bundle.sh" "$image" "$output"` 将已验证的镜像 ID 导出到新目录。目录中包含 `android17-desktop.tar.gz`、镜像 ID、两份校验表、启动器和属性检查工具。整个目录须保存在可信私有存储中，校验表用于检测意外变动，不能证明外来包可信。
