@@ -22,6 +22,7 @@ bash "$desktop/run.sh" "$image"
 - 本分支的空白离线实例在启动双 Zygote 前将普通广播队列上限设为 1，额外紧急队列设为 0，并读回两项设置。紧急广播仍可使用普通队列。并发减少可能增加派发延迟。下方 PR #9 归档镜像沿用原有并发设置。
 - 本分支的 [Zygote 启动程序](zygote_pages.c)只接受两套既定服务参数。在原进程内禁用透明大页并读回，再执行对应的 app_process。启动时要求双 Zygote 和 SystemServer 的 `THP_enabled` 均为 0。这项进程级策略不改变宿主设置，可能增加页表和地址转换开销。PR #9 归档镜像需用当时的启动器复现历史结果。
 - 在同一阶段设置并读回 `dalvik.vm.foreground-heap-growth-multiplier=0.1`。r2 ART 将前台增长系数由 3.0 调为 1.1，减少 GC 后允许的增长余量，可能增加 GC 频率。
+- 在系统服务启动阶段，[缓存提示程序](boot_cache.c)只遍历本次新建且只读的 /apex 和 /system/framework。先验证挂载卷归属、只读及无嵌套挂载。对至少 64 KiB 的普通文件请求内核释放不再使用的缓存页，跳过符号链接。缓存是否释放取决于内核和映射状态，后续读取可能增加 I/O。
 - 空白实例在 `sys.boot_completed` 前停用 12 个包。停包结束时开机完成属性须仍为空。开机完成至少 15 秒后，依次恢复 documentsui、managedprovisioning、providers.calendar、settings 和 providers.contacts。待动画停止、系统用户确认 Launcher3 在前台（`cm17.desktop.focus=launcher`）且五个原进程身份一致，再依次启用 providers.media.module 和 photopicker。末包通过余量检查后再核对原进程，随后设置屏幕超时并唤醒。此时仍需等到 `cm17.desktop.focus=home` 才能确认进入桌面。
 - 启停命令须成功，并按用户 0 的清单精确回读包名。启用前再次确认该包仍停用。另 5 个包 inputmethod.latin、cellbroadcastreceiver、nfc、android.ext.services、keychain 在本实例保持停用。该配置不覆盖输入法、NFC、正式控制台交互或完整应用集。
 - 首批恢复限时 60 秒。两批的每次余量等待均限时 30 秒。每包前及每批末包后连续两次读取主 cgroup，间隔 1 秒，要求任务限额事件为零并至少剩余 32 个名额。联系人提供者启动前预留 50 个，依据是 I11r/s 触限时均观察到 acore 新增 18 个线程。启用前还会复查时限和余量。采样只能降低并发风险。整轮还要核对主辅 cgroup 的最终计数。
@@ -45,7 +46,7 @@ bash "$desktop/run.sh" "$image" --check
 
 ## 复建镜像
 
-构建基于可信私有输入。Git 不含 Android 二进制、测试数据或原始日志。使用 Python 3.11 及以上版本，封装阶段还需 Linux x86_64 的静态 C 编译器（默认 `cc`，可用 `CC` 指定可执行文件）和 GNU tar、sed。[安装脚本](install_zygote.sh)核对两份原始 Zygote 服务摘要，只在原命令前插入进程级设置程序。原始构建从包含以下三个固定文件的目录构建，输出放在新的私有工作目录。
+构建基于可信私有输入。Git 不含 Android 二进制、测试数据或原始日志。使用 Python 3.11 及以上版本，封装阶段还需 Linux x86_64 的支持 nftw 和 posix_fadvise 的静态 C 编译环境（默认 `cc`，可用 `CC` 指定可执行文件）和 GNU tar、sed。[安装脚本](install_zygote.sh)核对两份原始 Zygote 服务摘要，只在原命令前插入进程级设置程序。原始构建从包含以下三个固定文件的目录构建，输出放在新的私有工作目录。
 
 1. `base.tar` 来自未启动的 r2 原始四分区镜像的 Docker 导出。
 2. `inputs.tar` 是 J52a 暂存结果中按 [文件映射](paths.txt) 选取的目录和文件，外加旧服务包。合成时跳过旧服务包，整体替换原 init 服务目录，保留全局 libselinux 与 libbinder。私有 Binder 库只用于隔离的 keystore2。
@@ -60,7 +61,7 @@ runtime=$(docker import --platform linux/amd64 --change 'ENTRYPOINT ["/init"]' \
 image=$(bash "$desktop/build.sh" "$runtime")
 ```
 
-[合成工具](assemble.py) 锁定三份输入的完整摘要。[构建脚本](build.sh) 核验运行层并只在从未启动的副本安装入口、双 Zygote 启动程序和健康检查。新镜像使用独立 ID。修改任一输入后需重新核验来源、导出、进程身份和冷启动。
+[合成工具](assemble.py) 锁定三份输入的完整摘要。[构建脚本](build.sh) 核验运行层并只在从未启动的副本安装入口、缓存提示程序、双 Zygote 启动程序和健康检查。新镜像使用独立 ID。修改任一输入后需重新核验来源、导出、进程身份和冷启动。
 
 ## 从私有镜像仓库恢复桌面
 

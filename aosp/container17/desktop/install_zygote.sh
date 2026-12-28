@@ -26,8 +26,9 @@ HASHES
     done
 )
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 -static zygote_pages.c -o "$tmp/cm17-zygote-pages"
-tar --owner=0 --group=0 --mode=0755 -C "$tmp" -cf - cm17-zygote-pages | docker cp - "$ct:/system/bin/"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 -static boot_cache.c -o "$tmp/cm17-boot-cache"
+tar --owner=0 --group=0 --mode=0755 -C "$tmp" -cf - cm17-zygote-pages cm17-boot-cache | docker cp - "$ct:/system/bin/"
 tar --owner=0 --group=0 --mode=0644 -C "$tmp" -cf - zygote.rc zygote_secondary.rc | docker cp - "$ct:/system/etc/init/"
-for file in bin/cm17-zygote-pages etc/init/zygote.rc etc/init/zygote_secondary.rc; do
+for file in bin/cm17-zygote-pages bin/cm17-boot-cache etc/init/zygote.rc etc/init/zygote_secondary.rc; do
     docker cp "$ct:/system/$file" - | tar -xOf - | cmp - "$tmp/${file##*/}"
 done

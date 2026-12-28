@@ -988,3 +988,21 @@ health.sh、live.sh 与 [I12q](#i12q-启动顺序复验) 摘要一致。I12r 主
 NAS 只读断网编译副本限 1 核、1008 MiB、32 个任务。首次临时目录不可执行，报 `Permission denied`，无 Android 启动。第二次仅为同范围编译副本的 tmpfs 添加 exec，保留 nosuid、nodev。无参返回 2，真实 prctl 设置、读回后在无 Android 的编译副本执行原路径按预期报 `No such file or directory`，返回 4。两轮 NAS 启动、监督和绑定主机测试均 25/25。核对父镜像、配置、层次、脚本字节与权限。除 boot.sh 外只更新两份 Zygote 服务并增加静态启动程序。编译、封装与回读副本均已移除。新增启动 0 次，累计 104、94、37。
 
 镜像 `sha256:90113d6796dbe7ff97c91afb82711d7e2b86e8c993ca9283efecb704456368a2`，父镜像 I12r。boot.sh、run.sh、cm17-zygote-pages 的 SHA-256 依次为 `845eaaf868a17200229b270073d3541840953a01226d0504eea36ca8e8c5088a`、`bf18680de520b140109aca1892ea6f03a0e8026f572794e32a9255b997c6dacb`、`bbd44cf9ffa7f1b5fcfc14f552027e133800c4df696c1788e89cb530d3a55467`。
+
+### I13c 双 Zygote 页策略复测
+
+北京时间 01:28:47–01:34:11，原 NAS，从独立空白数据运行仓库 `--check`。提交 `f2b19507cbf793e535a9c8b93822a9112f49969e`，镜像 `sha256:90113d6796dbe7ff97c91afb82711d7e2b86e8c993ca9283efecb704456368a2`，配额、网络与包组不变。桌面检查秒数 93、251，复拍未通过。启动绑定 33/33。主组任务 483/504、内存 1056964608 字节，任务与内存 max 0/322。辅组任务 6/8、内存 12730368 字节，两项 max 0。均无 OOM 或 kill。
+
+停包、首包恢复、第二批前、就绪的首次可见标记处累计峰值（任务 / MiB）分别为 443 / 961.77、478 / 1008.0、479 / 1008.0、483 / 1008.0。主组采样中 anon 最大 498.3 MiB，其中 anon_thp 单独峰值 26.0 MiB。宿主采样 `samples 2339 cpu 1.676 seconds 298.34`。日志中 20 条 GC 的 total 共 4650.039 毫秒，空引用 2 次。报告 SHA-256 `754149afb78c67c177ec4e2b514859a9cdef5fe10ac2ce4640cd956fb0c60315`。失败摘要 `ValueError: Invalid desktop screencap header or size；last screenshot failed: screencap=124 capture=1`。入口退出 1。容器、卷、BinderFS、cgroup、管道与采样、包装进程已回收，宿主 Unix 队列 512。累计完整 105、集成 95、分阶段 37，连续成功 0/5。
+
+I13c 的 33/33 来自对失败时保留的主日志和 events 运行同版绑定检查，含 shell。阶段 1000、原 SystemServer 解锁密钥派生通知、4 个网络回调和两次服务归属通过。第二次截屏命令返回 124，空文件未计入复拍，未到末次属性检查。结束后读到宿主 IO full avg10 为 48.89%，缺少同期归因证据。未改 12 秒命令超时。01:32 桌面期额外执行一次只读挂载查询，核实两个卷的挂载根、只读标志与无嵌套挂载。01:30:13.276 首次观察到主组内存 max 42，anon 483.6、file 470.0、其中 shmem 93.4、kernel 54.4 MiB，先于首包恢复标记 9.075 秒。双 Zygote 与 SystemServer 三个 THP 标志均为 0。观察到匿名页峰值低于 I13b，但两轮文件缓存状态不同，不能据此确认改善幅度。
+
+同版 macOS 自测 01:28–01:31，启动、监督、绑定及原生页策略定向 26/26。指定 r2 的 lint 通过，Python 329 项中 326 通过、3 项缺私有输入跳过。Debug 和 sanitizers CTest 各 2/2。新 C 文件另跑 clang-format。统一 lint 的 clang-tidy 范围为 tests/host 的 C++，不涵盖 NAS 静态程序。零新增启动。
+
+### I13d 私有只读卷缓存对照准备
+
+01:32–01:36。I13c 的挂载查询确认 /apex 与 /system/framework 是两份独立只读卷。按 [posix_fadvise](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html) 的 DONTNEED 语义，在设备配置服务就绪后只对这两份新卷的普通文件发出缓存回收建议，跳过小于 64 KiB 的文件、符号链接和下层挂载。挂载身份、只读、嵌套和配对异常直接拒绝。不读用户数据，不写宿主参数。建议成功不等于实际回收。可能增加后续读盘，需对照时延、触限事件和复拍。
+
+macOS 先复现缺少检查，测试初版又把 local 放在函数外，修正测试环境后 10 组挂载正反例通过。启动、监督、证据与原生页策略定向 27/27。NAS 01:34:53–01:35:38，同范围 26/26（不含 macOS 原生替身）。两个隔离编译副本串行执行，静态程序均为 x86_64。核对镜像配置、父层、变更清单、安装权限及回读摘要。Zygote 启动程序因编译文件名变化，与 I13c 文件摘要不同，源码与 ELF .text 内容一致。编译、封装和回读副本已回收，无新增启动，累计 105、95、37。01:35:54 宿主 IO full avg10 为 40.31%。
+
+I13d 候选以 I12r 为父，镜像 `sha256:034362ff81e37c8dfbe45d5104041ef6e03d077b7f9b8d961f401d50a0d0504d`。boot.sh、run.sh、cm17-zygote-pages、cm17-boot-cache 的 SHA-256 依次为 `fd5e6a63eb516866a114f241d498c3120d6459ebe852b6a02072787291def8e7`、`bf18680de520b140109aca1892ea6f03a0e8026f572794e32a9255b997c6dacb`、`2f70e1761369b890dead2368839cbc9c14634a6b11ce257d6a0f19380fe91eb5`、`30b675b3038a67e0d709ed328e2b6739684f16193053d562ec9f90222ceda7f6`。

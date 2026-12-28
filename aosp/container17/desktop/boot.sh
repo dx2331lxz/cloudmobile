@@ -130,6 +130,29 @@ prop keystore.boot_level 1000000000
 verification=$(getprop odsign.verification.success)
 echo "cm17-desktop odsign.verification.success=$verification"
 
+# Both trees are populated in this run's own read-only Docker volumes. Reject
+# nested or unexpected mounts before walking them, including data aliases.
+advise_boot_cache() {
+    local before after
+    awk '
+        $5 == "/apex" || $5 == "/system/framework" {
+            name=$4
+            sub(/^.*\/volumes\//,"",name)
+            suffix=($5 == "/apex") ? "-apex/_data" : "-system-framework/_data"
+            if ($6 !~ /^ro,/ || name == $4 || substr(name,length(name)-length(suffix)+1) != suffix) bad=1
+            tag=substr(name,1,length(name)-length(suffix))
+            if (tag !~ /^cm17-desk-[0-9a-f-]+$/ || length(tag)!=46 || (prev && tag != prev)) bad=1
+            prev=tag
+            count[$5]++
+        }
+        $5 ~ /^\/(apex|system\/framework)\// { bad=1 }
+        END {exit !(!bad && count["/apex"] == 1 && count["/system/framework"] == 1)}' /proc/self/mountinfo
+    read -r before </sys/fs/cgroup/memory.current
+    /system/bin/cm17-boot-cache
+    read -r after </sys/fs/cgroup/memory.current
+    echo "cm17-desktop cache usage $before $after"
+}
+
 phase=art
 setprop ro.cm17.vmap_stack "$vmap"
 mkdir -m 0551 /data/vendor_ce
@@ -223,6 +246,7 @@ prop sys.boot_completed ''
 cache max_cached_processes 1
 cache no_kill_cached_processes_post_boot_completed_duration_millis 0
 cache no_kill_cached_processes_until_boot_completed false
+advise_boot_cache
 wait_for 120 owner advanced_protection
 start_service audioserver media.audio_flinger media.audio_policy
 phase=launcher
