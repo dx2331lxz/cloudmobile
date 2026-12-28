@@ -1,11 +1,59 @@
 """The isolated listener and the complete joint configuration are distinct."""
 
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 from container17.diagnostic import rebuild
 
 
 class ListenerTests(unittest.TestCase):
+    def test_offline_dns_register_and_liveness_identity_rules(self):
+        diagnostic = Path(__file__).parent / "container17/diagnostic"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            # The Android build uses these constants from its pinned platform header.
+            (root / "private").mkdir()
+            (root / "private/android_filesystem_config.h").write_text(
+                "#define AID_SYSTEM 1000\n#define AID_NETWORK_STACK 1073\n")
+            program = root / "test.cpp"
+            program.write_text('''
+#include "netd_listener_policy.h"
+using cm17::CanRegisterNetdListener;
+using cm17::CanReadOfflineNetdStatus;
+static_assert(CanRegisterNetdListener(1000, 2));
+static_assert(CanRegisterNetdListener(1073, 482) == EXPECT_NETWORK_STACK);
+static_assert(!CanRegisterNetdListener(1000, 1));
+static_assert(!CanRegisterNetdListener(1073, 0));
+static_assert(!CanRegisterNetdListener(1073, -1));
+static_assert(!CanRegisterNetdListener(0, 482));
+static_assert(!CanRegisterNetdListener(1017, 482));
+static_assert(!CanRegisterNetdListener(1072, 482));
+static_assert(!CanRegisterNetdListener(1074, 482));
+static_assert(!CanRegisterNetdListener(2000, 482));
+static_assert(!CanRegisterNetdListener(10000, 482));
+static_assert(!CanRegisterNetdListener(101073, 482));
+static_assert(CanReadOfflineNetdStatus(1000, 2) == EXPECT_NETWORK_STACK);
+static_assert(CanReadOfflineNetdStatus(1073, 482) == EXPECT_NETWORK_STACK);
+static_assert(!CanReadOfflineNetdStatus(1000, 1));
+static_assert(!CanReadOfflineNetdStatus(1073, -1));
+static_assert(!CanReadOfflineNetdStatus(0, 482));
+static_assert(!CanReadOfflineNetdStatus(1017, 482));
+static_assert(!CanReadOfflineNetdStatus(1072, 482));
+static_assert(!CanReadOfflineNetdStatus(1074, 482));
+static_assert(!CanReadOfflineNetdStatus(2000, 482));
+static_assert(!CanReadOfflineNetdStatus(101073, 482));
+''')
+            for offline in (False, True):
+                flags = [f"-DEXPECT_NETWORK_STACK={int(offline)}"]
+                if offline:
+                    flags.append("-DCM17_OFFLINE_DNS=1")
+                with self.subTest(offline=offline):
+                    subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                                    "-I", root, "-I", diagnostic, *flags, "-fsyntax-only", program], check=True)
+
     def test_joint_needs_real_callback_owner_and_next_stage(self):
         from container17.diagnostic.netd_listener import joint_progress
         events = ["12-15 10:00:00.123  77  81 I CM17Net : registered uid=1000 pid=123 count=1",
@@ -50,7 +98,6 @@ class ListenerTests(unittest.TestCase):
                     verify_events(bad, 43, 32, 37)
 
     def test_netd_uses_only_stock_reporter_and_runtime(self):
-        from pathlib import Path
         from container17.diagnostic.build_binder_aidl import listener_inputs, LISTENER_LIBS
         obj = Path("private/main.o")
         reporter = Path("stock/EventReporter.o")

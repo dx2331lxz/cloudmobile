@@ -37,19 +37,27 @@ awk '$5=="/data" && $6~/^rw,/ && $6~/,nosuid(,|$)/ && $6~/,nodev(,|$)/ && / - tm
 expect 1 grep -c : /proc/self/net/dev
 grep -q 'lo:' /proc/self/net/dev
 if grep -Eq ' /data_mirror(/| )| shared:' /proc/1/mountinfo; then exit 1; else test "$?" -eq 1; fi
-# r2 Zygote bind-mounts this source for MOUNT_EXTERNAL_INSTALLER. The
-# blank fixture has no FUSE/OBB storage. Give it an empty, private view.
+# r2 Zygote uses these installer and pass-through views. The /mnt tmpfs
+# hides init.rc's directories, so recreate only the empty, private layout.
 awk '
     $5 == "/mnt" {
         count++
         if ($4 != "/" || $6 !~ /^rw,/ || $6 !~ /,nosuid(,|$)/ ||
                 $6 !~ /,nodev(,|$)/ || !/ - tmpfs /) bad = 1
+        for (i = 7; i <= NF && $i != "-"; i++)
+            if ($i ~ /^(shared|master|propagate_from):/ || $i == "unbindable") bad = 1
     }
-    $5 ~ /^\/mnt\/installer(\/|$)/ { bad = 1 }
+    $5 ~ /^\/mnt\/(installer|pass_through)(\/|$)/ { bad = 1 }
     END { exit !(count == 1 && !bad) }
 ' /proc/1/mountinfo
+test ! -L /mnt
+test -d /mnt
 test ! -L /mnt/installer
 test ! -e /mnt/installer
+test ! -L /mnt/pass_through
+test ! -e /mnt/pass_through
+reference=$(stat -c %d /mnt)
+test -n "$reference"
 umask 077
 mkdir /mnt/installer
 mkdir /mnt/installer/0
@@ -57,10 +65,27 @@ chown 2000:9997 /mnt/installer/0
 chmod 0710 /mnt/installer/0
 expect 0:0:700 stat -c %u:%g:%a /mnt/installer
 expect 2000:9997:710 stat -c %u:%g:%a /mnt/installer/0
-reference=$(stat -c %d /mnt)
-test -n "$reference"
 expect "$reference" stat -c %d /mnt/installer/0
 expect '' ls -A /mnt/installer/0
+# android-17.0.0_r2 system/core/rootdir/init.rc creates root:root 0700
+# and the four user-0 descendants as root:media_rw (1023) 0710. No FUSE,
+# OBB, host storage, symlinks or bind mounts are supplied by this fixture.
+mkdir /mnt/pass_through
+chown 0:0 /mnt/pass_through
+chmod 0700 /mnt/pass_through
+expect 0:0:700 stat -c %u:%g:%a /mnt/pass_through
+expect "$reference" stat -c %d /mnt/pass_through
+expect '' ls -A /mnt/pass_through
+for path in /mnt/pass_through/0 /mnt/pass_through/0/self \
+        /mnt/pass_through/0/emulated /mnt/pass_through/0/emulated/0; do
+    test ! -L "$path"
+    mkdir "$path"
+    chown 0:1023 "$path"
+    chmod 0710 "$path"
+    expect 0:1023:710 stat -c %u:%g:%a "$path"
+    expect "$reference" stat -c %d "$path"
+    expect '' ls -A "$path"
+done
 mount -t tmpfs -o nodev,noexec,nosuid,mode=0700,uid=0,gid=1000,size=1m tmpfs /data_mirror
 expect 0:1000:700 stat -c %u:%g:%a /data_mirror
 mkdir -p /data_mirror/data_ce/null /data_mirror/data_de/null

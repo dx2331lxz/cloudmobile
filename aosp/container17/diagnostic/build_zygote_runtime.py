@@ -59,6 +59,29 @@ NAS_SYSTEM = """getuid() == 1000 &&
             android::base::GetProperty("ro.cm17.offline_system_server", "") == "1" """
 
 
+def shell_vm_capability(source):
+    """Skip only an absent SYS_NICE bit for the disposable shell VM path."""
+    block = """    if (MatchGid(env, gids, gid, AID_VIRTUALMACHINE)) {
+        capabilities |= (1LL << CAP_SYS_NICE);
+    }
+"""
+    if source.count(block) != 1:
+        raise ValueError("Unexpected virtual machine capability handling")
+    replacement = """    if (MatchGid(env, gids, gid, AID_VIRTUALMACHINE) &&
+            !(uid == AID_SHELL && gid == AID_SHELL &&
+              android::base::GetProperty("ro.product.name", "") == "cloudmobile_x86_64" &&
+              android::base::GetProperty("ro.build.type", "") == "userdebug" &&
+              android::base::GetProperty("ro.debuggable", "") == "1" &&
+              android::base::GetProperty("ro.cm17.blank_ce", "") == "1" &&
+              android::base::GetProperty("ro.cm17.offline_system_server", "") == "1" &&
+              access("/.dockerenv", F_OK) == 0 && is_selinux_enabled() == 0 &&
+              prctl(PR_CAPBSET_READ, CAP_SYS_NICE, 0, 0, 0) == 0)) {
+        capabilities |= (1LL << CAP_SYS_NICE);
+    }
+"""
+    return source.replace(block, replacement)
+
+
 def gpu_memory(source):
     """Return r2's unknown GPU memory value only for a missing map in the software fixture."""
     start = """static jlong android_os_Debug_getGpuTotalUsageKb(JNIEnv* env, jobject clazz) {
@@ -107,6 +130,7 @@ def build(parent, *, nas_app_labels=False, nas_vmap_stack=False, nas_gpu_memory=
     patch = Path(__file__).resolve().with_name("zygote_runtime.patch")
     subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", patch],
                    cwd=work, check=True)
+    src.write_text(shell_vm_capability(src.read_text()))
     if nas_app_labels:
         src.write_text(app_labels(src.read_text()))
     objects = {OBJECT: SOURCE}

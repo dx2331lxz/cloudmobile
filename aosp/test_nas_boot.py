@@ -65,6 +65,195 @@ class NasBootTests(unittest.TestCase):
             calls = (root / "calls").read_text().splitlines()
             return result, calls, record.read_text() if record.exists() else None
 
+    def test_restore_needs_headroom_before_enabling_packages(self):
+        source = BOOT.read_text()
+        block = re.search(r"^restore_ready\(\) \{\n.*?^\}$", source, re.M | re.S)
+        self.assertIsNotNone(block)
+        helper = block.group().replace("/sys/fs/cgroup/", "./")
+        self.assertNotIn("/sys/", helper)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pids.events").write_text("max 0\n")
+            for current, limit, ready in (("472", "504", True), ("473", "504", False),
+                                          ("504", "504", False), ("410", "430", False),
+                                          ("410", "max", False), ("", "504", False),
+                                          ("0", "504", False), ("42x", "504", False)):
+                with self.subTest(current=current, limit=limit):
+                    (root / "pids.current").write_text(current + "\n")
+                    (root / "pids.max").write_text(limit + "\n")
+                    result = subprocess.run(["/bin/bash", "-eu", "-c", helper +
+                                             "\nif restore_ready 32; then exit 0; else exit 1; fi"],
+                                            cwd=root, capture_output=True, text=True, timeout=3)
+                    self.assertEqual(result.returncode, 0 if ready else 1, result.stderr)
+
+    def restore(self, fault=""):
+        source = BOOT.read_text()
+        # Run both restore loops and the real wait for the launcher signal.
+        start = source.index("package_listed() {")
+        end = source.index("wait_for 30 prop init.svc.bootanim stopped", start)
+        foreground = source.index("phase=foreground", end)
+        wake = source.index("cmd settings --user 0 put", foreground)
+        clock = source[source.index("read_clock() {"):source.index("check_foreground_processes() {")]
+        block = (source[start:end] + clock + source[foreground:wake]).replace("/sys/fs/cgroup/", "./")
+        block = block.replace("</proc/uptime", "<uptime")
+        self.assertNotRegex(block, r"/(proc|sys|dev|system|data)/")
+        wait = source[source.index("wait_for() {"):source.index("prop() {")]
+        mocks = r"""
+unset SECONDS
+SECONDS=0
+enabled=0
+welcome=no
+focused=no
+setprop() {
+    test "$*" = "ctl.start cm17-welcome"
+    echo "welcome $enabled"
+    welcome_start=$SECONDS
+    echo "$SECONDS.00 0.00" >uptime
+    welcome=yes
+}
+getprop() {
+    test "$1" = cm17.desktop.deadline || return 1
+    echo "$(((welcome_start + 60) * 100))"
+}
+prop() {
+    if [ "$1" = cm17.desktop.focus ]; then
+        test "$welcome:$2" = yes:launcher || exit 64
+        test "$fault" != focus || return 1
+        if [ "$fault" = slow ] && [ "$((SECONDS - welcome_start))" -lt 44 ]; then return 1; fi
+        echo "launcher $enabled"
+        focused=yes
+        return 0
+    fi
+    test "$1" = sys.boot_completed || return 1
+    if [ -z "$2" ]; then test "$fault" != completed; else test "$2" = 1; fi
+}
+check_foreground_processes() {
+    test "$focused" = yes
+    echo "identity $enabled"
+    test "$fault" != "identity$enabled"
+}
+sleep() {
+    if [ "$1" = .4 ]; then
+        SECONDS=$((SECONDS + 1))
+        echo "$SECONDS.00 0.00" >uptime
+        return
+    fi
+    if [ "$SECONDS" = 0 ]; then test "$1" = 15; SECONDS=15
+    else test "$1" = 1; SECONDS=$((SECONDS + 1)); fi
+    echo "$SECONDS.00 0.00" >uptime
+    if [ "$enabled" -gt 0 ]; then
+        elapsed=$((SECONDS - previous))
+        case "$fault:$enabled:$elapsed" in
+            pressure:3:*|media_pressure:6:*|late:7:*) echo 501 >pids.current ;;
+            contacts:4:*) echo 455 >pids.current ;;
+            cumulative:*:[1-9]|cumulative:*:10) echo 501 >pids.current ;;
+            drain:[2-4]:*) echo 440 >pids.current ;;
+            drain:1:[1-9]|drain:1:1[01]|drain:[5-7]:[1-9]) echo 501 >pids.current ;;
+            unstable:3:*[13579]) echo 472 >pids.current ;;
+            unstable:3:*) echo 473 >pids.current ;;
+            event:7:*) echo 'max 1' >pids.events ;;
+            bad:2:*) echo 'max ?' >pids.events ;;
+            *:*:1) echo 473 >pids.current ;;
+            *) echo 440 >pids.current ;;
+        esac
+    fi
+}
+cmd() {
+    case "$*" in
+        'package disable-user --user 0 '*)
+            echo "$5" >>disabled
+            test "$fault" != disable ;;
+        'package list packages --user 0 -d '*)
+            if [ "$fault:$enabled" = early:6 ]; then return 0; fi
+            if [ "$fault:$enabled" = race:5 ]; then echo 473 >pids.current; fi
+            while read -r name; do echo "package:$name"; done <disabled
+            test "$fault" != missing ;;
+        'package enable --user 0 '*)
+            enabled=$((enabled + 1))
+            previous=$SECONDS
+            echo "$SECONDS $5" >>calls
+            case "$fault:$enabled" in
+                drain:[2-4]) echo 440 >pids.current ;;
+                *) echo 501 >pids.current ;;
+            esac
+            case "$fault:$enabled" in command:2|media:6) return 1 ;; esac ;;
+        'package list packages --user 0 -e'*)
+            while read -r time name; do
+                if [ "$fault:$enabled" = stale:2 ]; then echo "package:$name.extra"
+                else echo "package:$name"; fi
+            done <calls
+            case "$fault:$enabled" in readback:2|picker:7) return 1 ;; esac ;;
+        *) exit 64 ;;
+    esac
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "grep").symlink_to(shutil.which("grep", path="/usr/bin:/bin"))
+            (root / "pids.max").write_text("504\n")
+            (root / "pids.current").write_text("440\n")
+            (root / "pids.events").write_text("max 0\n")
+            (root / "calls").touch()
+            script = mocks + wait + block + '\necho "done $SECONDS"'
+            run = subprocess.run(["/bin/bash", "-eu", "-c", script],
+                                 cwd=root, env={"PATH": ".", "LC_ALL": "C", "fault": fault},
+                                 capture_output=True, text=True, timeout=3)
+            calls = (root / "calls").read_text().splitlines()
+            if run.returncode == 0:
+                disabled = (root / "disabled").read_text().splitlines()
+                self.assertCountEqual(disabled, [line.split()[1] for line in calls] + [
+                    "com.android.inputmethod.latin", "com.android.cellbroadcastreceiver", "com.android.nfc",
+                    "android.ext.services", "com.android.keychain"])
+            self.assertNotIn(run.returncode, (126, 127), run.stderr)
+            return run, [(int(t), name) for t, name in (line.split() for line in calls)]
+
+    def test_staggered_restore_waits_between_packages_and_before_wake(self):
+        run, calls = self.restore()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([name for _, name in calls], [
+            "com.android.documentsui", "com.android.managedprovisioning", "com.android.providers.calendar",
+            "com.android.settings", "com.android.providers.contacts", "com.android.providers.media.module",
+            "com.android.photopicker"])
+        events = [line for line in run.stdout.splitlines() if line.startswith(("welcome", "launcher", "identity"))]
+        self.assertEqual(events, ["welcome 5", "launcher 5", "identity 5", "identity 7"])
+        times = [t for t, _ in calls] + [int(run.stdout.splitlines()[-1].split()[-1])]
+        self.assertGreaterEqual(times[0], 16)
+        self.assertTrue(all(b - a >= 3 for a, b in zip(times, times[1:])), times)
+
+    def test_restore_allows_separate_provider_bursts_before_waking(self):
+        # Independent bursts from contacts, media and the picker span both windows.
+        run, calls = self.restore("drain")
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(len(calls), 7)
+        self.assertEqual(calls[1][0] - calls[0][0], 13)
+        self.assertEqual([t for t, _ in calls[4:]], [32, 44, 55])
+        self.assertIn("done 66", run.stdout)
+
+    def test_delayed_restore_requires_launcher_and_original_processes(self):
+        slow, calls = self.restore("slow")
+        self.assertEqual(slow.returncode, 0, slow.stdout + slow.stderr)
+        self.assertEqual(calls[5][0], 76)  # Past the first window's deadline at 75.
+        for fault, count in (("focus", 5), ("identity5", 5), ("race", 5), ("media", 6),
+                             ("media_pressure", 6), ("picker", 7), ("identity7", 7)):
+            with self.subTest(fault=fault):
+                run, calls = self.restore(fault)
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertEqual(len(calls), count)
+                self.assertNotIn("done ", run.stdout)
+                if fault == "focus":
+                    self.assertIn("timeout prop cm17.desktop.focus launcher", run.stdout)
+
+    def test_staggered_restore_aborts_on_pressure_or_failed_enable(self):
+        for fault, count in (("disable", 0), ("missing", 0), ("pressure", 3), ("unstable", 3),
+                             ("contacts", 4), ("event", 7), ("late", 7), ("bad", 2),
+                             ("completed", 0), ("early", 6), ("cumulative", 5),
+                             ("command", 2), ("stale", 2), ("readback", 2)):
+            with self.subTest(fault=fault):
+                run, calls = self.restore(fault)
+                self.assertNotEqual(run.returncode, 0, run.stdout)
+                self.assertEqual(len(calls), count)
+                self.assertNotIn("done ", run.stdout)
+
     def test_prop_requires_success_and_exact_value(self):
         # In a condition (as in wait_for), errexit cannot enforce getprop's status.
         for status, reply, expected, accepted in (

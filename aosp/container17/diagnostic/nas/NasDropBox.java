@@ -8,6 +8,8 @@ import android.os.SystemProperties;
 import android.system.Os;
 import android.util.Slog;
 
+import com.android.internal.os.BackgroundThread;
+
 /** Only linked into the offline r2 services copy, at the original DropBox lookup. */
 final class NasDropBox {
     private static boolean earlyFixture() {
@@ -35,5 +37,34 @@ final class NasDropBox {
             return null;
         }
         return context.getSystemService(type);
+    }
+
+    static void startCrashReport(Thread worker, String event, int pid) {
+        try {
+            worker.start();
+        } catch (OutOfMemoryError failure) {
+            final boolean queued;
+            try {
+                // Match r2 ART's PrettySize and Bionic's EAGAIN text. The worker
+                // has not executed when pthread_create returns this error.
+                String detail = failure.getMessage();
+                boolean eligible = "crash".equals(event) && pid > 0 && pid != Process.myPid()
+                        && detail != null
+                        && detail.matches("pthread_create \\([1-9][0-9]*(?:B|KB|MB|GB) stack\\) failed: Try again")
+                        && earlyFixture();
+                // AMS initializes BackgroundThread during construction. Leave the
+                // original report I/O off the Binder thread.
+                queued = eligible && BackgroundThread.getHandler().post(worker);
+            } catch (RuntimeException | OutOfMemoryError dispatchFailure) {
+                throw failure;
+            }
+            if (!queued) throw failure;
+            try {
+                Slog.w("CM17DropBox", "Queued the app crash report after thread creation failed", failure);
+            } catch (RuntimeException | OutOfMemoryError logFailure) {
+                // The handler owns the report after acceptance. A failed warning
+                // must not trigger another dispatch or abort crash handling.
+            }
+        }
     }
 }

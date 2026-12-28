@@ -101,7 +101,7 @@ expect "$group_id" inside stat -Lc %d:%i fixture
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, int(bool(fail)), result.stderr)
 
-    def simulate(self, fail="", status="0", *, check=False):
+    def simulate(self, fail="", status="0", *, check=False, boot=""):
         source = RUN.read_text()
         cleanup = source[source.index("expect() {"):source.index("here=$(")]
         cleanup += source[source.index("check_limits() {"):source.index("trap cleanup EXIT")]
@@ -127,6 +127,7 @@ for dir in android holder; do
     echo 'max 0' > "$dir/pids.events"
     printf 'oom 0\noom_kill 0\n' > "$dir/memory.events"
 done
+""" + boot + """
 if [[ $FAIL == vanished ]]; then mv android gone; fi
 exit 0
 """
@@ -138,6 +139,13 @@ exit 0
                 self.assertEqual("PASS automatic desktop" in result.stdout, not fail, result.stderr)
                 if fail in ("query", "stopped"):
                     self.assertIn("Missing final Android liveness or cgroup evidence", result.stderr)
+                if boot:
+                    self.assertIn("Android cgroup disappeared before cleanup", result.stderr)
+                    self.assertEqual([line for line in result.stderr.splitlines()
+                                      if line.startswith("Last boot sample ")], [
+                        "Last boot sample (not final) tasks=506 task_max=2 memory=8192 "
+                        "memory_max=7 oom=0 oom_kill=0"
+                    ], result.stderr)
                 self.assertFalse((root / "work/stream").exists())
             elif fail:
                 self.assertIn("Cleanup incomplete", result.stderr)
@@ -165,6 +173,34 @@ exit 0
             with self.subTest(failure=failure):
                 self.assertEqual(self.simulate(fail=failure, check=True),
                                  (int(bool(failure)), ["android", "holder", "volume"]))
+
+    def test_disappearing_cgroup_keeps_only_the_last_complete_boot_sample(self):
+        source = RUN.read_text()
+        start = source.index("while ! grep -q '^cm17-desktop ready'")
+        loop = source[start:source.index("\ndone", start) + len("\ndone")]
+        boot = r"""
+sink=fixture
+kill() { [[ $1 == -0 ]]; }
+start=$SECONDS
+echo 504 > android/pids.max
+echo 499 > android/pids.current
+echo 506 > android/pids.peak
+echo 'max 2' > android/pids.events
+printf 'max 7\noom 0\noom_kill 0\n' > android/memory.events
+round=0
+sleep() {
+    round=$((round+1))
+    case "$round" in
+        1) echo 'max 3' > android/pids.events
+           printf 'max 8\noom 1\n' > android/memory.events ;;
+        2) printf 'max 8\noom 0\noom_kill 0\n' > android/memory.events
+           stat() { echo 9:9; } ;;
+        *) echo 'cm17-desktop ready' > work/kmsg ;;
+    esac
+}
+""" + loop + "\nsink=\n"
+        self.assertEqual(self.simulate("vanished", check=True, boot=boot),
+                         (1, ["android", "holder", "volume"]))
 
     def test_cleanup_error_does_not_replace_android_failure(self):
         self.assertEqual(self.simulate(fail="android", status="137"), (137, ["android"]))

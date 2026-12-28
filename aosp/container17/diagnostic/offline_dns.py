@@ -96,16 +96,26 @@ static bool AuditBootQuery(uid_t uid, pid_t pid, const std::string& name,
     const auto pkg = cm17::CurrentBootPackage(uid);
     const bool find = query == BootQuery::Find;
     const bool apex = query == BootQuery::Apex;
-    const bool allowed = pid > 1 && (find ? published && cm17::AppQuery(pkg, name)
+    const bool bindingQuery = find && published && pid > 1 && pkg.empty() &&
+            (name == "activity" || name == "permission_checker" || name == "appwidget" ||
+             name == "overlay" || name == "device_lock" || name == "device_policy" ||
+             name == "uri_grants" || (uid == 1073 && cm17::NetworkBootService(name)));
+    const auto binding = bindingQuery
+            ? cm17::CurrentBootBindingIdentity(uid) : cm17::BootBinding{};
+    const bool bindingAllowed = binding.allows(name);
+    const bool allowed = pid > 1 && (find ? published && (cm17::AppQuery(pkg, name) ||
+                                                        bindingAllowed)
                                           : cm17::GraphicsMetadata(pkg, name, apex));
     const bool printable = name.size() <= 160 && name.find_first_not_of(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-") ==
             std::string::npos;
     if (cm17_audit < 0 || dprintf(cm17_audit,
-            "%s %s uid=%u pid=%d pkg=%s allowed=%d\n",
+            "%s %s uid=%u pid=%d pkg=%s allowed=%d%s%s\n",
             find ? "app find" : (apex ? "app apex" : "app declared"),
             printable ? name.c_str() : "invalid", uid, pid,
-            pkg.empty() ? "unknown" : pkg.c_str(), allowed) < 0) return false;
+            pkg.empty() ? "unknown" : pkg.c_str(), allowed,
+            bindingAllowed ? " binding=" : "",
+            bindingAllowed ? binding.audit.c_str() : "") < 0) return false;
     return allowed;
 }
 
@@ -126,7 +136,12 @@ def app_lookup(source):
            "    if (!out && startIfNotFound) {")
     if source.count(old) != 1 or "FindBootService" in source:
         raise ValueError("Unexpected direct Binder lookup")
-    return source.replace(old, """    if (UsingContainerUidPolicy() && ctx.uid >= 10000 && ctx.uid <= 19999) {
+    return source.replace(old, """    if (UsingContainerUidPolicy() &&
+        ((ctx.uid >= 10000 && ctx.uid <= 19999) ||
+         (name == "activity" && (ctx.uid == 1001 || ctx.uid == 1068 || ctx.uid == 1073 ||
+                                  ctx.uid == 2000)) ||
+         (ctx.uid == 1001 && name == "permission_checker") ||
+         (ctx.uid == 1073 && cm17::NetworkBootService(name)))) {
         if (!android::FindBootService(ctx.uid, ctx.debugPid, name, out != nullptr)) {
             return os::ServiceWithMetadata();
         }
@@ -134,7 +149,9 @@ def app_lookup(source):
         return os::ServiceWithMetadata();
     }
 
-    if (!out && startIfNotFound) {""")
+    // r2 statsd is a class main service, with no lazy "aidl/stats" interface.
+    // Avoid spawning a thread for a start request that init cannot satisfy.
+    if (!out && startIfNotFound && (name != "stats" || !UsingContainerUidPolicy())) {""")
 
 
 def app_graphics_metadata(source):
