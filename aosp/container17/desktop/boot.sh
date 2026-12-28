@@ -55,8 +55,40 @@ start_service() {
     shift
     for iface in "$@"; do wait_for 25 registered "$iface"; done
 }
+# App names can appear before binding. Anchor the first pidof observation to
+# the original SystemServer's unique start and bind, within the same deadline.
+bound_pid() {
+    local lines
+    lines=$(logcat -b events -d -v threadtime --pid="$server" -s am_proc_start:I am_proc_bound:I '*:S') || return 2
+    printf '%s\n' "$lines" | awk -v server="$server" -v app="$1" '
+        $3 == server && $5 == "I" {
+            split($7, fields, ",")
+            if ($6 == "am_proc_start:" && fields[4] == app) {
+                if (pid || fields[1] != "[0" || fields[2] !~ /^[1-9][0-9]*$/) bad=1
+                pid=fields[2]
+            }
+            if ($6 == "am_proc_bound:" && fields[3] == app "]") {
+                if (!pid || bound || $7 != "[0," pid "," app "]") bad=1
+                bound=1
+            }
+        }
+        END {
+            if (bad) exit 2
+            if (!bound) exit 1
+            print pid
+        }'
+}
 remember() {
-    local pid ticks again check end=$((SECONDS + $2))
+    local pid ticks again check expected= end=$((SECONDS + $2))
+    case "$1" in
+        com.android.systemui|com.android.launcher3)
+            until expected=$(bound_pid "$1"); do
+                test "$?" -eq 1 && test "$SECONDS" -lt "$end" || exit 1
+                sleep .1
+            done
+            test -n "$expected" && test "$SECONDS" -lt "$end" || exit 1
+            ;;
+    esac
     # A failed lookup with no match is the only retryable outcome. Never rebase
     # the identity on a second successful lookup after a restart.
     until pid=$(pidof "$1"); do
@@ -64,6 +96,7 @@ remember() {
         sleep .4
     done
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
+    test -z "$expected" || test "$pid" = "$expected" || exit 1
     ticks=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
     case "$ticks" in ''|*[!0-9]*) exit 1 ;; esac
     again=$(pidof "$1")
