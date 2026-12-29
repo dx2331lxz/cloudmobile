@@ -102,7 +102,14 @@
 build/venv/bin/python tools/check.py --lint
 ```
 
-公开模式忽略两个私有应用库环境变量。基础 Python 检查共 321 项，其中 318 项通过，3 项依赖私有输入跳过。用 `CM17_NETWORK_READY_SOURCE` 指定已核实的 Android 17 r2 原始 `NetworkManagementService.java` 后，另执行[网络管理就绪的 11 项 JVM 差分检查](../../aosp/test_nas_network_ready_runtime.py)。未提供 r2 源码时，允许 JVM 对照整组跳过。指定路径错误、摘要不匹配或源码已就绪但 JDK 不可用时，检查失败。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
+公开模式忽略两个私有应用库环境变量。基础 Python 检查共 324 项，其中 321 项通过，3 项依赖私有输入跳过。用 `CM17_NETWORK_READY_SOURCE` 指定已核实的 Android 17 r2 原始 `NetworkManagementService.java` 后，另执行[网络管理就绪的 11 项 JVM 差分检查](../../aosp/test_nas_network_ready_runtime.py)。未提供 r2 源码时，允许 JVM 对照整组跳过。指定路径错误、摘要不匹配或源码已就绪但 JDK 不可用时，检查失败。Python 优化模式会关闭现有的 ABI 断言，入口会拒绝这种运行方式。
+
+修改监督测试或共用的证据数据后，在仓库根目录用两种入口运行[监督测试](../../aosp/test_nas_supervisor.py)。两次应收集并通过同一组用例，数量与表中「前台运行与停止」一行一致，基础合计只计一次。
+
+```bash
+build/venv/bin/python -B -m unittest -v aosp.test_nas_supervisor
+build/venv/bin/python -B -m unittest discover -s aosp -p 'test_nas_supervisor.py' -v
+```
 
 ### 本地完整模式
 
@@ -114,7 +121,7 @@ EGL_PROXY_ORIGINAL="$PWD/results/taobao-egl/original.so" \
 build/venv/bin/python tools/check.py --private --lint
 ```
 
-完整模式要求两个应用库输入都存在，基础合计的 323 项用例均应通过，其中 Python 321 项、C++ 2 项。可另行启用 r2 源码差分。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
+完整模式要求两个应用库输入都存在，基础合计的 326 项用例均应通过，其中 Python 324 项、C++ 2 项。可另行启用 r2 源码差分。原库与构建产物按模块内的固定摘要检查。私有输入不得上传到 GitHub 或作为公开 CI 的缓存与产物。
 
 ## 持续集成与人工验收
 
