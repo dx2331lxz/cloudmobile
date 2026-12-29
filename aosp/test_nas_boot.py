@@ -15,27 +15,21 @@ ABSENT = (1, "", 0)
 
 STUBS = r"""
 state=state
-SECONDS=${START_SECONDS:-0}
-sleep() { SECONDS=$((SECONDS + ${SLEEP_STEP:-1})); }
+SECONDS=0
+sleep() { SECONDS=$((SECONDS + 1)); }
 getprop() {
     printf '%s\n' "$*" >> calls
     printf '%s' "$REPLY"
     return "$STATUS"
 }
 pidof() {
-    local status ticks pids id call
+    local status ticks pids id
     printf '%s\n' "$*" >> calls
-    if [ -n "${PIDOF_DELAY_CALL:-}" ]; then
-        call=0
-        if [ -e pidof.calls ]; then read -r call <pidof.calls; fi
-        call=$((call + 1))
-        printf '%s\n' "$call" > pidof.calls
-        if [ "$call" -eq "$PIDOF_DELAY_CALL" ]; then
-            /bin/sleep "${PIDOF_DELAY_SECONDS:-1.1}"
-        fi
-    fi
     # Each command substitution consumes one row from the same input pipe.
     read -r status ticks pids || return 2
+    if [ "$status" -eq 0 ] && [ -n "${PIDOF_RETURN_AT:-}" ]; then
+        echo "$PIDOF_RETURN_AT" >clock
+    fi
     for id in $pids; do
         [ -d "proc/$id" ] || continue
         printf '%s (zygote) S 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 %s 23 24\n' \
@@ -322,6 +316,53 @@ cmd() {
             self.assertIsNone(record, "Unconfirmed identity was published")
         self.assertEqual(calls, ["zygote"] * len(samples))
 
+    def test_desktop_pidof_shares_binding_deadline(self):
+        # pidof runs in a subshell. A file lets it advance the parent's clock
+        # before the lookup returns, without waiting for a host second to tick.
+        # Also handle the isolated clock used by the cross-second fixture.
+        self.helpers = re.sub(r"\$?\b(?:SECONDS|mock_seconds)\b", "$(<clock)", self.helpers)
+        script = r"""
+server=601
+echo 0 >clock
+logcat() {
+    echo "events@$(<clock)" >>calls
+    echo "$START"
+    if [ "$(<clock)" -ge "$BIND" ]; then echo "$BOUND"; fi
+}
+sleep() {
+    case "$1" in
+        .1) echo "$BIND" >clock ;;
+        .4) echo "$RETRY" >clock ;;
+        *) exit 64 ;;
+    esac
+}
+remember "$APP" 90
+"""
+        for app in ("com.android.systemui", "com.android.launcher3"):
+            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
+            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
+            bound = prefix + f"bound: [0,241,{app}]"
+            # Binding, retry wakeup, first successful response, expected pidof calls, success.
+            for bind, retry, returned, count, ok in (
+                    (0, None, 0, 2, True),
+                    (88, 89, 89, 3, True),
+                    (89, 90, 90, 1, False),
+                    (89, 91, 91, 1, False),
+                    (88, 89, 90, 2, False),
+                    (88, 89, 91, 2, False),
+                    (90, None, 90, 0, False),
+                    (91, None, 91, 0, False)):
+                with self.subTest(app=app, bind=bind, retry=retry, returned=returned):
+                    samples = (ORIGINAL, ORIGINAL) if retry is None else (ABSENT, ORIGINAL, ORIGINAL)
+                    result, calls, record = self.invoke(
+                        script, samples=samples, target=app, APP=app, START=start, BOUND=bound,
+                        BIND=str(bind), RETRY=str(retry), PIDOF_RETURN_AT=str(returned))
+                    events = ["events@0"] + ([f"events@{bind}"] if bind else [])
+                    self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
+                    self.assertEqual(calls, events + [app] * count)
+                    self.assertEqual(record, "241:8101\n" if ok else None)
+                    self.assertEqual(result.stdout, f"cm17-desktop identity {app} 241:8101\n" if ok else "")
+
     def test_remember_confirms_first_success_with_or_without_initial_miss(self):
         with self.subTest(initial="present"):
             self.check_remember(ORIGINAL, ORIGINAL, expected="241:8101")
@@ -353,7 +394,7 @@ logcat() {
     fi
     return "$RC"
 }
-remember "$APP" 10
+remember "$APP" 2
 """
             replaced = (0, "622", 9275)
             for lines, samples, delay, rc, ok in (
@@ -379,104 +420,6 @@ remember "$APP" 10
                         self.assertEqual(calls, ["events", "events", name, name])
                     if not samples:
                         self.assertNotIn(name, calls)
-
-    def test_remember_keeps_desktop_retry_inside_deadline(self):
-        for app in ("com.android.systemui", "com.android.launcher3"):
-            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
-            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
-            bound = prefix + f"bound: [0,241,{app}]"
-            script = r"""
-server=601
-logcat() {
-    echo events >> calls
-    printf '%s\n' "$EVENTS"
-}
-remember "$APP" 3
-"""
-            result, calls, record = self.invoke(
-                script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=app,
-                EVENTS=start + "\n" + bound, APP=app, START_SECONDS="88", SLEEP_STEP="1")
-            with self.subTest(app=app):
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(calls, ["events", app, app, app])
-                self.assertEqual(record, "241:8101\n")
-
-    def test_remember_rejects_desktop_retry_at_deadline(self):
-        for app in ("com.android.systemui", "com.android.launcher3"):
-            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
-            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
-            bound = prefix + f"bound: [0,241,{app}]"
-            script = r"""
-server=601
-logcat() {
-    echo events >> calls
-    printf '%s\n' "$EVENTS"
-}
-remember "$APP" 2
-"""
-            result, calls, record = self.invoke(
-                script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=app,
-                EVENTS=start + "\n" + bound, APP=app, START_SECONDS="88", SLEEP_STEP="2")
-            with self.subTest(app=app):
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertEqual(calls, ["events", app])
-                self.assertIsNone(record)
-
-    def test_remember_rejects_desktop_retry_after_deadline(self):
-        for app in ("com.android.systemui", "com.android.launcher3"):
-            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
-            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
-            bound = prefix + f"bound: [0,241,{app}]"
-            script = r"""
-server=601
-logcat() {
-    echo events >> calls
-    printf '%s\n' "$EVENTS"
-}
-remember "$APP" 2
-"""
-            result, calls, record = self.invoke(
-                script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=app,
-                EVENTS=start + "\n" + bound, APP=app, START_SECONDS="88", SLEEP_STEP="3")
-            with self.subTest(app=app):
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertEqual(calls, ["events", app])
-                self.assertIsNone(record)
-
-    def test_remember_rejects_lookup_returned_at_deadline(self):
-        result, calls, record = self.invoke(
-            "remember zygote 1", samples=(ORIGINAL, ORIGINAL), START_SECONDS="0",
-            PIDOF_DELAY_CALL="1", PIDOF_DELAY_SECONDS="1.1")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual(calls, ["zygote"])
-        self.assertIsNone(record)
-
-    def test_remember_rejects_binding_returned_at_deadline(self):
-        for app in ("com.android.systemui", "com.android.launcher3"):
-            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
-            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
-            bound = prefix + f"bound: [0,241,{app}]"
-            script = r"""
-server=601
-logcat() {
-    echo events >> calls
-    if [ ! -e delayed ]; then
-        : > delayed
-        printf '%s\n' "$START"
-    else
-        printf '%s\n' "$EVENTS"
-    fi
-}
-remember "$APP" 2
-"""
-            result, calls, record = self.invoke(
-                script, samples=(ORIGINAL, ORIGINAL), target=app,
-                EVENTS=start + "\n" + bound, START=start, APP=app,
-                START_SECONDS="88", SLEEP_STEP="2")
-            with self.subTest(app=app):
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertEqual(calls, ["events", "events"])
-                self.assertIsNone(record)
 
     def test_remember_never_adopts_a_replacement(self):
         for second in ((0, "622", 8101), (0, "241", 8102), (0, "241 622", 8101),

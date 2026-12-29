@@ -91,17 +91,14 @@ remember() {
     esac
     # A failed lookup with no match is the only retryable outcome. Never rebase
     # the identity on a second successful lookup after a restart.
-    while :; do
-        test "$SECONDS" -lt "$end" || exit 1
-        status=0
-        pid=$(pidof "$1") || status=$?
-        if [ "$status" -eq 0 ]; then
-            test "$SECONDS" -lt "$end" || exit 1
-            break
-        fi
-        test "$status" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
+    until pid=$(pidof "$1"); do
+        test "$?" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
         sleep .4
+        # Only bound apps share the binding deadline. Check before retrying
+        # and again on success, since pidof itself can cross the deadline.
+        test -z "$expected" || test "$SECONDS" -lt "$end" || exit 1
     done
+    test -z "$expected" || test "$SECONDS" -lt "$end" || exit 1
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
     test -z "$expected" || test "$pid" = "$expected" || exit 1
     ticks=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")

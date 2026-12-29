@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复 [Android 17 离线桌面](aosp/container17/desktop/README.md)在 SystemUI 或 Launcher3 绑定后首次进程查询未命中时，可能接受超过 90 秒预算的重试结果并写出身份的问题。
 - [Android 17 离线桌面](aosp/container17/desktop/README.md)在 Launcher3 前台确认后再启用媒体提供者和相册选择器。第二批恢复与唤醒共用 60 秒时限，超时后停止启包和输入，丢弃过期的桌面检查结果。
 - Android 17 NAS 离线容器在现行配额下完成一次空白数据 `--check` 冷启动：63 秒到达 Launcher3，215/216 秒复拍，峰值 498 个任务、零任务限额、零 OOM。扩大 `app_queries.h` 的已发布服务放行范围，降低显式 Binder 线程上限，并在空白一次性实例启动时停用 12 个非必需组件。范围与证据见[进度记录](docs/container17/progress.md#2026-12-20--m1-03-服务就绪与离线桌面验收)。
 - [Android 17 离线集成镜像](aosp/container17/desktop/README.md)首次从空白数据自动启动至 Launcher3。增加私有归档、启动回收入口及分开的桌面和进程健康检查。修复开机属性残留导致的误判。
