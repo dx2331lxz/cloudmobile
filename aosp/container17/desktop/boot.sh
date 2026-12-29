@@ -91,8 +91,15 @@ remember() {
     esac
     # A failed lookup with no match is the only retryable outcome. Never rebase
     # the identity on a second successful lookup after a restart.
-    until pid=$(pidof "$1"); do
-        test "$?" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
+    while :; do
+        test "$SECONDS" -lt "$end" || exit 1
+        status=0
+        pid=$(pidof "$1") || status=$?
+        if [ "$status" -eq 0 ]; then
+            test "$SECONDS" -lt "$end" || exit 1
+            break
+        fi
+        test "$status" -eq 1 && test -z "$pid" && test "$SECONDS" -lt "$end" || exit 1
         sleep .4
     done
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
