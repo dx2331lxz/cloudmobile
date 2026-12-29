@@ -13,7 +13,7 @@
 
 ## M1 首次可交互离线桌面
 
-M1-03 的[验收时序修复](progress.md#pr-12-验收时序修复)已随 [PR #12](https://github.com/dx2331lxz/cloudmobile/pull/12) 合并，[Issue #11](https://github.com/dx2331lxz/cloudmobile/issues/11) 已完成。累计完整冷启动 119 次、集成 109 次、分阶段 37 轮。[两项 P3 主机回归](progress.md#两项-p3-主机回归)、[启动身份测试跨秒对照](progress.md#启动身份测试跨秒对照)和[启动身份断言对照](progress.md#启动身份断言对照)均未新增启动。
+M1-03 的[验收时序修复](progress.md#pr-12-验收时序修复)已随 [PR #12](https://github.com/dx2331lxz/cloudmobile/pull/12) 合并，[Issue #11](https://github.com/dx2331lxz/cloudmobile/issues/11) 已完成。累计完整冷启动 119 次、集成 109 次、分阶段 37 轮。[两项 P3 主机回归](progress.md#两项-p3-主机回归)和[启动身份测试跨秒对照](progress.md#启动身份测试跨秒对照)均未新增启动。
 
 旧提交 `eefbb53` 的 [I13h 至 I13l](progress.md#i13h-至-i13l-连续五轮复核) 自测 5/5，167/167 次绑定、10 张截图和主辅零触限通过复核，最小任务余量 5，五轮资源已回收。当时累计完整 114、集成 104、分阶段 37。[首次独立复核](progress.md#pr-12-独立复核)发现资源计数和绑定检查两处误报，修复后从 [I13m](progress.md#i13m-起的同版验收) 重新累计五轮。
 
@@ -29,7 +29,7 @@ M1-03 的[验收时序修复](progress.md#pr-12-验收时序修复)已随 [PR #1
 
 - [ ] M1-01 离线 DNS 保留开表错误并拒绝查询，核验监听、双服务归属、五个客户端和原进程存活至少 8 秒。[NAS 离线助手](../../aosp/container17/diagnostic/nas/README.md)保留原版解析器，五种 UID、代理拒绝和双服务同 PID 持续 8 秒通过。[I10c](progress.md#2026-12-17--m1-03-服务就绪与应用绑定) 再次确认两项服务持续归原进程。共享 Linux 的[另一版诊断库](../../aosp/container17/README.md#离线-dns-专用库对照)仅有主机对照，保留开表错误的运行时路径未验收。
 - [x] M1-02 [J17c](progress.md) 核验 netstats、connectivity 和 network_management 同属原 SystemServer。J19a 记录 ConnectivityService 初始化完成。断网副本无局域网访问监听。
-- [x] M1-03 原 NAS 离线裁剪配置（12 包先停、7 包恢复）下，`e3bb6c1` 的 [I13m 至 I13q](progress.md#i13m-至-i13q-同版复核) 五份独立空白数据连续通过。阶段 1000、原五进程、用户 0 解锁、Keystore、首末服务归属、网络存活与四回调、168/168 次绑定、桌面焦点和至少 150 秒复拍均通过。主辅组零触限、零 OOM，资源全部回收。[独立复审](progress.md#pr-12-修复后独立复审)通过。
+- [x] M1-03 原 NAS 离线裁剪配置（12 包先停、7 包恢复）下，`e3bb6c1` 的 [I13m 至 I13q](progress.md#i13m-至-i13q-同版复核) 五份独立空白数据连续通过。阶段 1000、原五进程、用户 0 解锁、Keystore、首末服务归属、网络存活与四回调、168/168 次绑定、桌面焦点和至少 150 秒复拍均通过。主辅组零触限、零 OOM，资源全部回收。[独立复审](progress.md#pr-12-修复后独立复审)通过。后续[桌面进程查询重试时限修复](progress.md#桌面进程查询重试时限)、[启动身份审查补测](progress.md#启动身份审查补测)和[启动身份断言对照](progress.md#启动身份断言对照)仅在主机验证，未新增冷启动。
 - [x] M1-04 I11v 双 Zygote、SystemServer、SystemUI 和 Launcher3 三次核对均保持原始 PID 与启动时刻，启动来源唯一。
 - [x] M1-05 [J46a](progress.md#nas-断网闹钟与应用联测) ART 核对 114 个计划包和 115 条文件结果，90 跳过、25 执行，无路径错误和任务数限额事件。
 - [x] M1-06 I11v 主峰值 484 个任务、1018716160 字节，辅助 6 个任务、7741440 字节。两组任务与内存限额事件、OOM 和 kill 均为零。I11u 恢复前峰值曾达 504，余量不保证可重复。

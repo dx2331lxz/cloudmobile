@@ -31,6 +31,9 @@ pidof() {
     printf '%s\n' "$*" >> calls
     # Each command substitution consumes one row from the same input pipe.
     read -r status ticks pids || return 2
+    if [ "$status" -eq 0 ] && [ -n "${PIDOF_RETURN_AT:-}" ]; then
+        echo "$PIDOF_RETURN_AT" >clock
+    fi
     for id in $pids; do
         [ -d "proc/$id" ] || continue
         printf '%s (zygote) S 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 %s 23 24\n' \
@@ -319,6 +322,72 @@ cmd() {
             self.assertIsNone(record, "Unconfirmed identity was published")
         self.assertEqual(calls, ["zygote"] * len(samples))
 
+    def test_non_desktop_pidof_keeps_existing_retry_policy(self):
+        # Without an app binding, only a failed lookup checks the wait budget.
+        script = r"""
+remember "$PROCESS" "$LIMIT"
+test "$mock_seconds" -eq "$SLEEP_STEP"
+"""
+        for name, limit in (("zygote", 45), ("zygote64", 45), ("system_server", 60)):
+            for wake in (limit - 1, limit, limit + 1):
+                with self.subTest(process=name, wake=wake):
+                    result, calls, record = self.invoke(
+                        script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=name,
+                        PROCESS=name, LIMIT=str(limit), SLEEP_STEP=str(wake))
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(calls, [name] * 3)
+                    self.assertEqual(record, "241:8101\n")
+                    self.assertEqual(result.stdout, f"cm17-desktop identity {name} 241:8101\n")
+
+    def test_desktop_pidof_shares_binding_deadline(self):
+        # pidof runs in a subshell. A file lets it advance the parent's clock
+        # before the lookup returns, without waiting for a host second to tick.
+        self.helpers = re.sub(r"\$?\bmock_seconds\b", "$(<clock)", self.helpers)
+        script = r"""
+server=601
+echo 0 >clock
+logcat() {
+    echo "events@$(<clock)" >>calls
+    echo "$START"
+    if [ "$(<clock)" -ge "$BIND" ]; then echo "$BOUND"; fi
+}
+sleep() {
+    case "$1" in
+        .1) echo "$BIND" >clock ;;
+        .4) echo "$RETRY" >clock ;;
+        *) exit 64 ;;
+    esac
+}
+remember "$APP" 90
+"""
+        for app in ("com.android.systemui", "com.android.launcher3"):
+            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
+            start = prefix + f"start: [0,241,10070,{app},bound-service,other]"
+            bound = prefix + f"bound: [0,241,{app}]"
+            # Binding, retry wakeup, first successful response, expected pidof calls, success.
+            for bind, retry, returned, count, ok in (
+                    (0, None, 0, 2, True),
+                    (89, None, 89, 2, True),
+                    (89, None, 90, 1, False),
+                    (89, None, 91, 1, False),
+                    (88, 89, 89, 3, True),
+                    (89, 90, 90, 1, False),
+                    (89, 91, 91, 1, False),
+                    (88, 89, 90, 2, False),
+                    (88, 89, 91, 2, False),
+                    (90, None, 90, 0, False),
+                    (91, None, 91, 0, False)):
+                with self.subTest(app=app, bind=bind, retry=retry, returned=returned):
+                    samples = (ORIGINAL, ORIGINAL) if retry is None else (ABSENT, ORIGINAL, ORIGINAL)
+                    result, calls, record = self.invoke(
+                        script, samples=samples, target=app, APP=app, START=start, BOUND=bound,
+                        BIND=str(bind), RETRY=str(retry), PIDOF_RETURN_AT=str(returned))
+                    events = ["events@0"] + ([f"events@{bind}"] if bind else [])
+                    self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
+                    self.assertEqual(calls, events + [app] * count)
+                    self.assertEqual(record, "241:8101\n" if ok else None)
+                    self.assertEqual(result.stdout, f"cm17-desktop identity {app} 241:8101\n" if ok else "")
+
     def test_remember_confirms_first_success_with_or_without_initial_miss(self):
         with self.subTest(initial="present"):
             self.check_remember(ORIGINAL, ORIGINAL, expected="241:8101")
@@ -352,6 +421,15 @@ logcat() {
 }
 remember "$APP" 2
 """
+            # Only the simulated delay counts, even when the host clock ticks during a retry.
+            with self.subTest(app=name, retry_across_host_second=True):
+                result, calls, record = self.invoke(
+                    script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=name, EVENTS=events, APP=name,
+                    START=start, DELAY="no", RC="0", CROSS_SECOND="yes")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, ["events", name, name, name])
+                self.assertEqual(record, "241:8101\n")
+
             # The second poll has a valid binding. Only simulated time counts against the budget.
             for step, cross_second, ok in ((1, "no", True), (1, "yes", True),
                                            (2, "no", False), (3, "no", False)):
