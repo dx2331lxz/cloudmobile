@@ -32,13 +32,20 @@ def check_starts(kmsg: str, log: str) -> None:
             raise ValueError(f"Unexpected ActivityManager starts for {app}")
 
 
-def check_bindings(kmsg: str, log: str, events: str) -> int:
+def check_bindings(kmsg: str, log: str, events: str, desktop_log: str | None = None) -> int:
     """Match every user-0 start to its own bind, including repeated process names."""
     server = identity(kmsg, "system_server")
     prefix = rf"^\d\d-\d\d [0-9:.]+\s+{server}\s+[0-9]+ I "
-    starts = re.findall(prefix + r"ActivityManager\s*: Start proc ([1-9][0-9]*):([^/]+)/", log, re.M)
-    if not starts or len(starts) != len(set(starts)):
-        raise ValueError("Missing or duplicate ActivityManager starts")
+
+    def starts(snapshot: str) -> set[tuple[str, str]]:
+        rows = re.findall(prefix + r"ActivityManager\s*: Start proc ([1-9][0-9]*):([^/]+)/", snapshot, re.M)
+        if not rows or len(rows) != len(set(rows)):
+            raise ValueError("Missing or duplicate ActivityManager starts")
+        return set(rows)
+
+    expected = starts(log)
+    if desktop_log is not None and starts(desktop_log) != expected:
+        raise ValueError("ActivityManager starts differ between boot and final desktop logs")
     pending = set()
     seen = set()
     for line in events.splitlines():
@@ -53,9 +60,9 @@ def check_bindings(kmsg: str, log: str, events: str) -> int:
         if not bound or bound.groups() not in pending:
             raise ValueError("Invalid process event, failed start or unmatched binding")
         pending.remove(bound.groups())
-    if pending or seen != set(starts):
+    if pending or seen != expected:
         raise ValueError("Incomplete process starts or bindings")
-    return len(starts)
+    return len(expected)
 
 
 WIDTH, HEIGHT = 720, 1280
@@ -87,10 +94,10 @@ def capture(raw: bytes) -> bytes:
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "starts":
         check_starts(Path(sys.argv[2]).read_text(errors="replace"), sys.stdin.read())
-    elif len(sys.argv) == 5 and sys.argv[1] == "bindings":
+    elif len(sys.argv) in (5, 6) and sys.argv[1] == "bindings":
         count = check_bindings(*(Path(path).read_text(errors="replace") for path in sys.argv[2:]))
         print(f"Verified process bindings {count}/{count}")
     elif sys.argv[1:] == ["capture"]:
         sys.stdout.buffer.write(capture(sys.stdin.buffer.read(SIZE + 1)))
     else:
-        sys.exit("Usage: evidence.py starts KMSG | bindings KMSG LOG EVENTS | capture")
+        sys.exit("Usage: evidence.py starts KMSG | bindings KMSG LOG EVENTS [DESKTOP_LOG] | capture")

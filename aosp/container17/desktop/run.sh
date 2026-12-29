@@ -133,7 +133,7 @@ mark_failed() {
     if [[ $status == 0 ]]; then status=1; fi
 }
 remove_instance() {
-    local id=$1 name=$2 dir=$3 found owner
+    local id=$1 name=$2 dir=$3 role=$4 found owner
     # Account for an interrupted create whose ID was not returned to the caller.
     found=$(docker ps -aq --no-trunc --filter "name=^/$name$") || return 1
     if [[ -z $id ]]; then id=$found; fi
@@ -144,6 +144,11 @@ remove_instance() {
         if [[ $mode == --check && $name == "$tag" && $status == 0 ]] && ! final_snapshot; then
             echo 'Missing final Android liveness or cgroup evidence' >&2
             mark_failed
+        fi
+        # Read each group's counters after its last Docker query. The reads
+        # and removal are separate operations, even on a successful check.
+        if [[ $mode == --check && -n $dir ]]; then
+            events "$dir" "$role" || mark_failed
         fi
         docker rm -fv "$id" >/dev/null || return 1
         found=$(docker ps -aq --no-trunc --filter "id=$id") || return 1
@@ -165,7 +170,12 @@ cleanup() {
     trap '' HUP INT TERM
     set +e
     if [[ -n $root && -d $root ]]; then
-        events "$root" android || mark_failed
+        if [[ $mode == --check ]]; then
+            # Diagnostic execs can themselves consume the remaining task slots.
+            events "$root" android >"$work/before-diagnostics.events" || mark_failed
+        else
+            events "$root" android || mark_failed
+        fi
         if [[ $mode == --check && $status != 0 ]]; then
             timeout 8 docker exec --user 0:0 "$ct" /system/bin/logcat -b main -b system -b crash -d \
                 -v threadtime >"$work/failure.log" 2>&1
@@ -181,9 +191,9 @@ cleanup() {
         mark_failed
     fi
     # BinderFS must outlive Android. Never remove dependencies on an uncertain result.
-    remove_instance "$ct" "$tag" "$root" || retain android
-    if [[ -n $holder_root ]]; then events "$holder_root" holder || mark_failed; fi
-    remove_instance "$hold" "$tag-holder" "$holder_root" || retain holder
+    remove_instance "$ct" "$tag" "$root" android || retain android
+    if [[ $mode == --run && -n $holder_root ]]; then events "$holder_root" holder || mark_failed; fi
+    remove_instance "$hold" "$tag-holder" "$holder_root" holder || retain holder
     left=$(docker ps -aq --filter "label=$label") || retain containers
     [[ -z $left ]] || retain containers
     volumes=$(docker volume ls -q --filter "label=$label") || retain volumes
@@ -355,7 +365,7 @@ desktop() {
     local tasks
     expect true docker inspect -f '{{.State.Running}}' "$hold"
     inside logcat -d -b system -b main -v threadtime -s ActivityManager:I Zygote:I '*:S' |
-        python3 -B "$here/evidence.py" starts "$work/kmsg"
+        tee "${1:-/dev/null}" | python3 -B "$here/evidence.py" starts "$work/kmsg"
     inside sh /system/etc/cm17/live.sh
     system_user sh /system/etc/cm17/health.sh
     tasks=$(cat "$root/pids.current")
@@ -405,9 +415,9 @@ if [[ $mode == --check ]]; then
     # Match the locked r2 product build, independently of the live getprop values.
     python3 -B "$here/../../verify.py" container-properties "$work/properties" "$here/product.fingerprint"
     inside logcat -b main -b system -b crash -d -v threadtime >"$work/boot.log"
+    desktop "$work/desktop.log"
     process_events >"$work/process.events"
-    python3 -B "$here/evidence.py" bindings "$work/kmsg" "$work/boot.log" "$work/process.events"
-    desktop
+    python3 -B "$here/evidence.py" bindings "$work/kmsg" "$work/boot.log" "$work/process.events" "$work/desktop.log"
     checked=yes
 else
     docker wait "$ct" 8>&- >"$work/exit-status" &

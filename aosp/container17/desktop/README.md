@@ -40,9 +40,9 @@ bash "$desktop/run.sh" "$image" --check
 
 检查模式在自动进入桌面后继续观察 150 秒，两次截屏，核对 Docker 健康状态后回收。两次均检查 720×1280 原始帧的格式、长度、中央区域不透明且存在颜色变化，原样无损封装为 PNG。中央区域去掉上下各 100 行，至少一个色彩通道含 16 种不同值，至少一个通道中有 1% 以上的像素达到 48/255。该检查能排除黑屏，桌面身份由窗口和进程判据确定。日志、属性和截图仅留在当前私有工作目录，不能提交到 Git。复核 [实验记录](../../../docs/container17/progress.md#nas-离线集成镜像) 和 [已知限制](../../../docs/container17/blockers.md)。
 
-本分支的 `--check` 在两次截图前检查 activity、network_management、netstats、connectivity 均归原 SystemServer，netd 与 dnsresolver 同属一个存活的离线进程，且两次身份一致。最后将 ActivityManager 的启动日志与原 SystemServer 的用户 0 启动、绑定事件逐进程比对。检查覆盖实际启动的进程，不主动启动其他应用。
+本分支的 `--check` 在两次截图前检查 activity、network_management、netstats、connectivity 均归原 SystemServer，netd 与 dnsresolver 同属一个存活的离线进程，且两次身份一致。末次桌面检查保留实际用于身份核对的日志 `desktop.log`，再采集 `process.events`。要求 `boot.log` 和 `desktop.log` 中原 SystemServer 记录的 ActivityManager 启动集合完全相同，按 PID 和进程名逐一匹配用户 0 的启动与绑定事件。两个快照间新增或丢失启动也会失败，两份日志均保留供复核。检查覆盖实际启动的进程，不主动启动其他应用。
 
-本分支的 `--check` 要求主辅两组最终 `pids.events` 的 `max`、`memory.events` 的 `max`、`oom`、`oom_kill` 均唯一且为零。即使没有发生 OOM，内存触限也会导致验收失败。下方 PR #9 配套启动器仍须手动核对内存 `max`。
+本分支的 `--check` 要求主辅两组最终 `pids.events` 的 `max`、`memory.events` 的 `max`、`oom`、`oom_kill` 均唯一且为零。主组在失败诊断前另存 `before-diagnostics.events`，便于区分诊断带来的资源消耗。主辅组分别在确认归属后读取最终计数，主组还须先通过末次存活与健康查询。读完即调用 Docker 删除该容器。验收截止到各计数文件的末次读取，读取与删除无法原子完成。即使没有发生 OOM，内存触限也会导致验收失败。下方 PR #9 配套启动器仍须手动核对内存 `max`。
 
 检查模式在主动回收前再次核验 Docker 中 Android 的运行状态、进程、健康结果、辅助容器及私有 cgroup，回收完成后才输出通过。检查模式等待桌面时，在宿主侧定期采样主实例的任务、内存峰值及限额和 OOM 计数。如果主 cgroup 提前消失，启动器会报告该组最近一次完整采样，并注明缺少最终读数。缺少证据时检查失败并继续有序回收。普通模式保留容器的非零退出码，回收失败另行报告。若宿主中断或删除状态不明，启动器会尽量保留依赖及工作目录，按输出的完整 `run=` 值筛选 `cloudmobile.run` 标签，核对容器、挂载和卷的归属。先回收本轮 Android 副本，确认容器和私有 cgroup 已消失后再回收持有 BinderFS 的工具副本，最后清理本次临时卷及管道，核对读取进程已退出。保留旧镜像。回退时使用旧版镜像和配套脚本重新建立测试实例。
 
