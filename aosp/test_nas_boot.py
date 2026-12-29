@@ -441,27 +441,44 @@ remember "$APP" 2
                     self.assertEqual(calls, ["events", "events"] + ([name, name] if ok else []))
                     self.assertEqual(record, "241:8101\n" if ok else None)
 
+            # A replacement must be rejected on the first lookup even if it stays alive.
             replaced = (0, "622", 9275)
-            for lines, samples, rc, ok in (
-                    (events, (ABSENT, ORIGINAL, ORIGINAL), "0", True),
-                    (events, (replaced,), "0", False),
-                    (events, (ORIGINAL, ABSENT), "0", False),
-                    (events, (), "1", False), (start, (), "0", False),
-                    (bound, (), "0", False), (bound + "\n" + start, (), "0", False),
-                    (events.replace("601 ", "602 "), (), "0", False),
-                    (events.replace("[0,", "[1,"), (), "0", False),
-                    (events.replace(name, name + ".other"), (), "0", False),
-                    (events + "\n" + start, (), "0", False),
-                    (events + "\n" + bound, (), "0", False),
-                    (start + "\n" + bound.replace("241", "242"), (), "0", False)):
-                with self.subTest(app=name, lines=lines, samples=samples, rc=rc):
-                    result, calls, record = self.invoke(script, samples=samples, target=name,
-                                                        EVENTS=lines, APP=name, START=start, DELAY="no", RC=rc)
-                    self.assertEqual(result.returncode == 0, ok, result.stderr)
+            for samples, lookups, ok in (
+                    ((ORIGINAL, ORIGINAL), 2, True),
+                    ((ABSENT, ORIGINAL, ORIGINAL), 3, True),
+                    ((replaced, replaced), 1, False),
+                    ((ORIGINAL, ABSENT), 2, False)):
+                with self.subTest(app=name, samples=samples):
+                    result, calls, record = self.invoke(
+                        script, samples=samples, target=name, EVENTS=events, APP=name,
+                        START=start, DELAY="no", RC="0")
+                    self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+                    self.assertEqual(calls, ["events"] + [name] * lookups)
                     self.assertEqual(record, "241:8101\n" if ok else None)
-                    self.assertEqual(calls[0], "events")
-                    if not samples:
-                        self.assertNotIn(name, calls)
+
+            # Invalid events fail immediately. Missing events are polled at seconds 0, 1 and 2.
+            wrong_start = start.replace("[0,", "[1,")
+            wrong_bound = bound.replace("[0,", "[1,")
+            for lines, rc, polls in (
+                    (events, "1", 1),
+                    (start, "0", 3),
+                    (events.replace("601 ", "602 "), "0", 3),
+                    (events.replace(name, name + ".other"), "0", 3),
+                    (bound, "0", 1),
+                    (bound + "\n" + start, "0", 1),
+                    (wrong_start + "\n" + bound, "0", 1),
+                    (start + "\n" + wrong_bound, "0", 1),
+                    (wrong_start + "\n" + wrong_bound, "0", 1),
+                    (events + "\n" + start, "0", 1),
+                    (events + "\n" + bound, "0", 1),
+                    (start + "\n" + bound.replace("241", "242"), "0", 1)):
+                with self.subTest(app=name, lines=lines, rc=rc):
+                    result, calls, record = self.invoke(
+                        script, samples=(ORIGINAL, ORIGINAL), target=name, EVENTS=lines, APP=name,
+                        START=start, DELAY="no", RC=rc)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(calls, ["events"] * polls)
+                    self.assertIsNone(record)
 
     def test_remember_never_adopts_a_replacement(self):
         for second in ((0, "622", 8101), (0, "241", 8102), (0, "241 622", 8101),
