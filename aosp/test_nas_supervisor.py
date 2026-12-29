@@ -2,8 +2,14 @@
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+
+if __package__:
+    from .test_nas_evidence import EVENTS, KMSG, LOG
+else:
+    from test_nas_evidence import EVENTS, KMSG, LOG
 
 
 RUN = Path(__file__).resolve().parent / "container17/desktop/run.sh"
@@ -22,6 +28,11 @@ mkdir "$work"
 touch "$work/kmsg" "$work/stream" "$work/audit" volume
 echo 2400 > hostq
 stat() { echo 2:3; }
+charge() { :; }
+timeout() {
+    if [[ $FAIL == diagnostic ]]; then echo 'max 1' > android/pids.events; fi
+    return 124
+}
 docker() {
     case "$1" in
         wait) echo "$RESULT"; return 0 ;;
@@ -32,6 +43,11 @@ docker() {
                 *id=*) if [[ $FAIL == still-present ]]; then echo "$ct"; fi ;;
             esac ;;
         inspect)
+            if [[ $* == *Config.Labels* ]]; then
+                if [[ $4 == "$ct" ]]; then charge android label; else charge holder label; fi
+            elif [[ $* == *State.Health* ]]; then
+                charge android health
+            fi
             if [[ $* == *State.Running* ]]; then
                 if [[ $* == *State.Health* ]]; then
                     if [[ $FAIL == stopped ]]; then echo 'false 0 false healthy'
@@ -101,7 +117,7 @@ expect "$group_id" inside stat -Lc %d:%i fixture
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, int(bool(fail)), result.stderr)
 
-    def simulate(self, fail="", status="0", *, check=False, boot=""):
+    def simulate(self, fail="", status="0", *, check=False, boot="", counters=""):
         source = RUN.read_text()
         cleanup = source[source.index("expect() {"):source.index("here=$(")]
         cleanup += source[source.index("check_limits() {"):source.index("trap cleanup EXIT")]
@@ -125,18 +141,24 @@ for dir in android holder; do
     echo 8 > "$dir/pids.max"
     echo 8192 > "$dir/memory.peak"
     echo 'max 0' > "$dir/pids.events"
-    printf 'oom 0\noom_kill 0\n' > "$dir/memory.events"
+    printf 'low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n' > "$dir/memory.events"
 done
-""" + boot + """
+""" + boot + counters + """
 if [[ $FAIL == vanished ]]; then mv android gone; fi
-exit 0
+exit "$RESULT"
 """
             script = STUB + cleanup + "\ntrap cleanup EXIT\n" + foreground
             result = subprocess.run(["/bin/bash", "-c", script], cwd=root, capture_output=True,
                                     env={"PATH": "/usr/bin:/bin", "FAIL": fail, "RESULT": status},
                                     text=True, timeout=5)
             if check:
-                self.assertEqual("PASS automatic desktop" in result.stdout, not fail, result.stderr)
+                self.assertEqual("PASS automatic desktop" in result.stdout,
+                                 not fail and status == "0", result.stderr)
+                if fail == "diagnostic":
+                    snapshot = (root / "work/before-diagnostics.events").read_text()
+                    self.assertIn("max 0", snapshot)
+                    self.assertNotIn("max 1", snapshot)
+                    self.assertIn("max 1", result.stdout)
                 if fail in ("query", "stopped"):
                     self.assertIn("Missing final Android liveness or cgroup evidence", result.stderr)
                 if boot:
@@ -173,6 +195,87 @@ exit 0
             with self.subTest(failure=failure):
                 self.assertEqual(self.simulate(fail=failure, check=True),
                                  (int(bool(failure)), ["android", "holder", "volume"]))
+
+    def test_final_counters_required_for_both_groups(self):
+        for group in ("android", "holder"):
+            for field, values in (
+                    ("pids", ("max 1", "", "max 0\nmax 1")),
+                    ("memory", ("max 291\noom 0\noom_kill 0", "oom 0\noom_kill 0",
+                                "max 0\noom 1\noom_kill 0", "max 0\noom 0",
+                                "max 0\noom 0\noom_kill 1", "max 0\noom 0\noom_kill 0\nmax 1"))):
+                for value in values:
+                    with self.subTest(group=group, field=field, value=value):
+                        counters = f"echo '{value}' > {group}/{field}.events\n"
+                        self.assertEqual(self.simulate("events", check=True, counters=counters),
+                                         (1, ["android", "holder", "volume"]))
+
+    def test_counter_changes_during_final_queries(self):
+        for group, query in (("android", "health"), ("android", "label"), ("holder", "label")):
+            for file, field in (("pids", "max"), ("memory", "max"), ("memory", "oom"), ("memory", "oom_kill")):
+                with self.subTest(group=group, query=query, file=file, field=field):
+                    path = f"{group}/{file}.events"
+                    counters = f"""
+charge() {{
+    if [[ $1 == {group} && $2 == {query} ]]; then
+        sed 's/^{field} 0$/{field} 1/' {path} > changed && mv changed {path}
+    fi
+}}
+"""
+                    self.assertEqual(self.simulate("events", check=True, counters=counters),
+                                     (1, ["android", "holder", "volume"]))
+
+    def test_last_desktop_starts_must_match_the_binding_evidence(self):
+        source = RUN.read_text()
+        helpers = source[source.index("expect() {"):source.index("file_id() {")]
+        helpers += source[source.index("desktop() {"):source.index("check_services() {")]
+        finish = source[source.index('    inside logcat -b main'):source.index('\nelse\n    docker wait')]
+        stub = r"""
+here=$DESKTOP
+root=.
+start=$SECONDS
+echo 4 > pids.current
+system_user() { [[ $1 == sh ]]; }
+python3() { "$PYTHON" "$@"; }
+inside() {
+    if [[ $1 == sh ]]; then return 0; fi
+    [[ $1 == logcat ]] || return 65
+    if [[ $3 == events ]]; then cat events; elif [[ $2 == -d ]]; then cat desktop; else cat boot; fi
+}
+"""
+        app = "12-16 03:00:13.000   281   312 I ActivityManager: Start proc 440:com.android.shell/2000 for broadcast\n"
+        start = "12-16 03:00:13.000   281   312 I am_proc_start: [0,440,2000,com.android.shell,broadcast,other]\n"
+        bound = "12-16 03:00:13.001   281   315 I am_proc_bound: [0,440,com.android.shell]\n"
+        for boot, desktop, events, count in (
+                ("", "", "", 2), (app, app, start + bound, 3), (app, app, start, 0),
+                ("", app, "", 0), ("", app, start, 0), (app, "", start + bound, 0),
+                ("", app, start + bound, 0), (app, app + app, start + bound, 0)):
+            with self.subTest(boot=boot, desktop=desktop, events=events), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "boot").write_text(LOG + boot)
+                (root / "desktop").write_text(LOG + desktop)
+                (root / "events").write_text(EVENTS + events)
+                script = STUB + helpers + stub + 'printf "%s" "$KMSG" > "$work/kmsg"\n' + finish
+                result = subprocess.run(["/bin/bash", "-c", script], cwd=tmp, capture_output=True,
+                                        env={"PATH": "/usr/bin:/bin", "FAIL": "", "KMSG": KMSG,
+                                             "PYTHON": sys.executable, "DESKTOP": str(RUN.parent)},
+                                        text=True, timeout=5)
+                self.assertEqual(result.returncode, int(not count), result.stderr)
+                self.assertEqual((root / "work/boot.log").read_text(), LOG + boot)
+                self.assertEqual((root / "work/desktop.log").read_text(), LOG + desktop)
+                if count:
+                    self.assertIn(f"Verified process bindings {count}/{count}", result.stdout)
+                else:
+                    self.assertNotIn("Verified process bindings", result.stdout)
+                    self.assertIn("ValueError", result.stderr)
+
+    def test_resource_failure_preserves_existing_error(self):
+        counters = "printf 'max 1\\noom 0\\noom_kill 0\\n' > holder/memory.events\n"
+        self.assertEqual(self.simulate("events", status="37", check=True, counters=counters),
+                         (37, ["android", "holder", "volume"]))
+
+    def test_failure_diagnostics_preserve_original_counts_and_status(self):
+        self.assertEqual(self.simulate("diagnostic", status="37", check=True),
+                         (37, ["android", "holder", "volume"]))
 
     def test_disappearing_cgroup_keeps_only_the_last_complete_boot_sample(self):
         source = RUN.read_text()

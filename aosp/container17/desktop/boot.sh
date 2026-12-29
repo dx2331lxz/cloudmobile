@@ -55,8 +55,40 @@ start_service() {
     shift
     for iface in "$@"; do wait_for 25 registered "$iface"; done
 }
+# App names can appear before binding. Anchor the first pidof observation to
+# the original SystemServer's unique start and bind, within the same deadline.
+bound_pid() {
+    local lines
+    lines=$(logcat -b events -d -v threadtime --pid="$server" -s am_proc_start:I am_proc_bound:I '*:S') || return 2
+    printf '%s\n' "$lines" | awk -v server="$server" -v app="$1" '
+        $3 == server && $5 == "I" {
+            split($7, fields, ",")
+            if ($6 == "am_proc_start:" && fields[4] == app) {
+                if (pid || fields[1] != "[0" || fields[2] !~ /^[1-9][0-9]*$/) bad=1
+                pid=fields[2]
+            }
+            if ($6 == "am_proc_bound:" && fields[3] == app "]") {
+                if (!pid || bound || $7 != "[0," pid "," app "]") bad=1
+                bound=1
+            }
+        }
+        END {
+            if (bad) exit 2
+            if (!bound) exit 1
+            print pid
+        }'
+}
 remember() {
-    local pid ticks again check end=$((SECONDS + $2))
+    local pid ticks again check expected= end=$((SECONDS + $2))
+    case "$1" in
+        com.android.systemui|com.android.launcher3)
+            until expected=$(bound_pid "$1"); do
+                test "$?" -eq 1 && test "$SECONDS" -lt "$end" || exit 1
+                sleep .1
+            done
+            test -n "$expected" && test "$SECONDS" -lt "$end" || exit 1
+            ;;
+    esac
     # A failed lookup with no match is the only retryable outcome. Never rebase
     # the identity on a second successful lookup after a restart.
     until pid=$(pidof "$1"); do
@@ -64,6 +96,7 @@ remember() {
         sleep .4
     done
     case "$pid" in ''|0*|*[!0-9]*) exit 1 ;; esac
+    test -z "$expected" || test "$pid" = "$expected" || exit 1
     ticks=$(awk '{sub(/^.*\) /,""); print $20}' "/proc/$pid/stat")
     case "$ticks" in ''|*[!0-9]*) exit 1 ;; esac
     again=$(pidof "$1")
@@ -136,7 +169,12 @@ mkdir -m 0551 /data/vendor_ce
 setprop dalvik.vm.extra-opts '-XX:ParallelGCThreads=1 -Dkotlinx.coroutines.scheduler.core.pool.size=1'
 setprop dalvik.vm.perfetto_hprof false
 prop dalvik.vm.perfetto_hprof false
-setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 2
+# Limit concurrent receiver starts on the blank, offline desktop. The r2
+# scheduler reserves an extra urgent queue in addition to the normal limit.
+setprop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 1
+setprop persist.sys.activity_manager_native_boot.bcast_extra_running_urgent_process_queues 0
+prop persist.sys.activity_manager_native_boot.bcast_max_running_process_queues 1
+prop persist.sys.activity_manager_native_boot.bcast_extra_running_urgent_process_queues 0
 # r2 frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk
 setprop dalvik.vm.heapstartsize 8m
 setprop dalvik.vm.heapgrowthlimit 96m
@@ -144,6 +182,9 @@ setprop dalvik.vm.heapsize 256m
 setprop dalvik.vm.heaptargetutilization 0.75
 setprop dalvik.vm.heapminfree 512k
 setprop dalvik.vm.heapmaxfree 8m
+# r2 ART adds 1.0 to this option when calculating foreground GC headroom.
+setprop dalvik.vm.foreground-heap-growth-multiplier 0.1
+prop dalvik.vm.foreground-heap-growth-multiplier 0.1
 setprop ro.zygote.disable_gl_preload true
 setprop cm17.test.art start
 wait_for 30 test -d /dev/cm17-classpath-ready
@@ -188,6 +229,10 @@ start_service cm17-offline-dns
 wait_for 15 grep -Fq 'caller add dnsresolver uid=0 ' /dev/cm17-binder-report
 phase=mirrors
 sh /system/etc/cm17/app_mirrors.sh
+phase=boot_cache
+/system/bin/cm17-boot-cache "$scope" &
+cache_pid=$!
+wait_for 10 test -f "$state/cache.running"
 start_service zygote_secondary
 remember zygote 45
 secondary=$(cut -d: -f1 "$state/zygote")
@@ -197,6 +242,11 @@ remember zygote64 45
 primary=$(cut -d: -f1 "$state/zygote64")
 remember system_server 60
 server=$(cut -d: -f1 "$state/system_server")
+# The page policy must survive both exec and the SystemServer fork.
+for pid in "$secondary" "$primary" "$server"; do
+    expect 0 awk '$1=="THP_enabled:" {print $2}' "/proc/$pid/status"
+done
+echo 'cm17-desktop Zygote and SystemServer THP disabled'
 phase=system_server
 wait_for 85 owner display
 expect "$primary" awk '/^PPid:/{print $2}' /proc/"$server"/status
@@ -424,6 +474,8 @@ while :; do
     sleep .3
 done
 echo "cm17-desktop home_cs=$now"
+touch "$state/cache.stop"
+wait "$cache_pid"
 touch "$state/ready"
 sh /system/etc/cm17/live.sh
 phase=ready

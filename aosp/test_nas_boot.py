@@ -43,13 +43,13 @@ class NasBootTests(unittest.TestCase):
     def setUpClass(cls):
         source = BOOT.read_text()
         # Support both single-line and multiline definitions. Never source boot.sh.
-        functions = re.findall(r"^(?:prop|remember)\(\) \{(?:[^\n]*\}|\n.*?^\})$",
+        functions = re.findall(r"^(?:prop|bound_pid|remember)\(\) \{(?:[^\n]*\}|\n.*?^\})$",
                                source, re.MULTILINE | re.DOTALL)
-        if len(functions) != 2:
-            raise AssertionError("Expected prop and remember in boot.sh")
+        if len(functions) != 3:
+            raise AssertionError("Expected prop, bound_pid and remember in boot.sh")
         cls.helpers = "\n".join(functions).replace("/proc/", "./proc/")
 
-    def invoke(self, command, *, samples=(), **env):
+    def invoke(self, command, *, samples=(), target="zygote", **env):
         self.assertNotRegex(self.helpers, r"(?<!\.)/(proc|dev|sys)\b")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -61,9 +61,45 @@ class NasBootTests(unittest.TestCase):
                                     cwd=root, env={"PATH": "./bin", "LC_ALL": "C", **env},
                                     input=rows, text=True, capture_output=True, timeout=3)
             self.assertNotIn(result.returncode, (126, 127), result.stderr)
-            record = root / "state/zygote"
+            record = root / "state" / target
             calls = (root / "calls").read_text().splitlines()
             return result, calls, record.read_text() if record.exists() else None
+
+    def test_boot_resource_limits_are_checked_before_zygote(self):
+        source = BOOT.read_text().split("start_service zygote_secondary", 1)[0]
+        prefix = "persist.sys.activity_manager_native_boot.bcast_"
+        keys = [prefix + key for key in ("max_running_process_queues",
+                                         "extra_running_urgent_process_queues")]
+        keys.append("dalvik.vm.foreground-heap-growth-multiplier")
+        settings = "\n".join(line for line in source.splitlines()
+                             if line.startswith(("setprop ", "prop ")) and line.split()[1] in keys)
+        stubs = r"""
+setprop() { echo "$2" > "$1"; }
+getprop() {
+    read -r value < "$1"
+    if [ "$1" = "$MISMATCH" ]; then echo 2; else echo "$value"; fi
+}
+"""
+        for mismatch in ("", *keys):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(["/bin/bash", "-eu", "-c", self.helpers + stubs + settings],
+                                        cwd=tmp, env={"MISMATCH": mismatch}, timeout=3)
+                self.assertEqual(result.returncode, int(bool(mismatch)))
+                if not mismatch:
+                    self.assertEqual([(Path(tmp) / key).read_text().strip()
+                                      for key in keys if (Path(tmp) / key).exists()], ["1", "0", "0.1"])
+
+    def test_reclaim_is_scoped_to_boot_and_must_finish(self):
+        source = BOOT.read_text()
+        steps = ('expect "$scope" stat -c %d:%i /sys/fs/cgroup',
+                 '/system/bin/cm17-boot-cache "$scope" &', 'cache_pid=$!',
+                 'wait_for 10 test -f "$state/cache.running"', 'start_service zygote_secondary',
+                 'echo "cm17-desktop home_cs=$now"', 'touch "$state/cache.stop"',
+                 'wait "$cache_pid"', 'touch "$state/ready"')
+        offsets = [source.find(step) for step in steps]
+        self.assertNotIn(-1, offsets)
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertNotIn('advise_boot_cache', source)
 
     def test_restore_needs_headroom_before_enabling_packages(self):
         source = BOOT.read_text()
@@ -288,6 +324,52 @@ cmd() {
         for first in ((0, "241 622", 8101), (1, "241", 8101), (2, "", 0), (0, "", 0), (0, "0", 0)):
             with self.subTest(first=first):
                 self.check_remember(first)
+
+    def test_first_app_identity_requires_original_server_binding(self):
+        for name in ("com.android.systemui", "com.android.launcher3"):
+            prefix = "12-28 18:05:22.051   601   660 I am_proc_"
+            start = prefix + f"start: [0,241,10070,{name},bound-service,other]"
+            bound = prefix + f"bound: [0,241,{name}]"
+            events = start + "\n" + bound
+            script = r"""
+server=601
+logcat() {
+    test "$*" = "-b events -d -v threadtime --pid=601 -s am_proc_start:I am_proc_bound:I *:S" || return 2
+    echo events >> calls
+    if [ "$DELAY" = yes ] && [ ! -e delayed ]; then
+        echo yes >delayed
+        printf '%s\n' "$START"
+    else
+        printf '%s\n' "$EVENTS"
+    fi
+    return "$RC"
+}
+remember "$APP" 2
+"""
+            replaced = (0, "622", 9275)
+            for lines, samples, delay, rc, ok in (
+                    (events, (ORIGINAL, ORIGINAL), "yes", "0", True),
+                    (events, (ABSENT, ORIGINAL, ORIGINAL), "no", "0", True),
+                    (events, (replaced,), "no", "0", False),
+                    (events, (ORIGINAL, ABSENT), "no", "0", False),
+                    (events, (), "no", "1", False), (start, (), "no", "0", False),
+                    (bound, (), "no", "0", False), (bound + "\n" + start, (), "no", "0", False),
+                    (events.replace("601 ", "602 "), (), "no", "0", False),
+                    (events.replace("[0,", "[1,"), (), "no", "0", False),
+                    (events.replace(name, name + ".other"), (), "no", "0", False),
+                    (events + "\n" + start, (), "no", "0", False),
+                    (events + "\n" + bound, (), "no", "0", False),
+                    (start + "\n" + bound.replace("241", "242"), (), "no", "0", False)):
+                with self.subTest(app=name, lines=lines, samples=samples, rc=rc):
+                    result, calls, record = self.invoke(script, samples=samples, target=name,
+                                                        EVENTS=lines, APP=name, START=start, DELAY=delay, RC=rc)
+                    self.assertEqual(result.returncode == 0, ok, result.stderr)
+                    self.assertEqual(record, "241:8101\n" if ok else None)
+                    self.assertEqual(calls[0], "events")
+                    if delay == "yes":
+                        self.assertEqual(calls, ["events", "events", name, name])
+                    if not samples:
+                        self.assertNotIn(name, calls)
 
     def test_remember_never_adopts_a_replacement(self):
         for second in ((0, "622", 8101), (0, "241", 8102), (0, "241 622", 8101),

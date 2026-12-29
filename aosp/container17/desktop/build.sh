@@ -41,6 +41,7 @@ tar --owner=0 --group=0 --mode=0644 -cf - \
     --transform='s|^\(.*\.sh\)$|cm17/\1|' \
     desktop.rc boot.sh live.sh health.sh welcome.sh -C ../diagnostic/nas app_mirrors.sh |
     docker cp - "$ct:/system/etc/"
+bash install_zygote.sh "$ct"
 image=$(docker commit "$ct")
 config=$(docker image inspect -f '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{.Config.Healthcheck.Interval}}' "$image")
 [[ $config == '["/init"] ["second_stage"] 15s' ]]
