@@ -24,7 +24,7 @@ bash "$desktop/run.sh" "$image"
 - 在同一阶段设置并读回 `dalvik.vm.foreground-heap-growth-multiplier=0.1`。r2 ART 将前台增长系数由 3.0 调为 1.1，减少 GC 后允许的增长余量，可能增加 GC 频率。
 - 本候选在双 Zygote 前启动[缓存回收程序](boot_cache.c)，占用主组一个任务，确认 home 后等待程序退出。程序在自己的挂载命名空间内核验宿主提供的私有组设备号、inode 和原 1008 MiB 上限，打开本组的 [memory.reclaim](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory) 后立即卸下临时挂载。原 cgroup 根保持只读。依赖内核对该接口的命名空间委派和 swappiness 参数支持。
 - 启动期每次检查后等 100 毫秒。主组用量达到 864 MiB 时请求回收 48 MiB，指定 swappiness=0，至多 24 次。逐次记录用量与部分回收返回值。并发分配和内核回收都会影响前后差。该策略可能增加读盘和启动耗时，未改变硬上限或验收计数。
-- 首次记录 SystemUI 和 Launcher3 身份前，先从原 SystemServer 的 events 日志确认用户 0 的唯一启动及对应绑定。两次进程名查询的 PID 均须与事件一致，两次读取的启动时刻也须一致。每个应用从开始等待绑定起单独计时 90 秒。首次进程查询未命中后，重试必须在第 90 秒前发起并返回有效结果。到期后不再重试，也不接受迟到的结果。缺失绑定、PID 被替换或重复启动都不能发布有效身份。
+- 首次记录 SystemUI 和 Launcher3 身份前，先从原 SystemServer 的 events 日志确认用户 0 的唯一启动及对应绑定。两次进程名查询的 PID 均须与事件一致，两次读取的启动时刻也须一致。每个应用从开始等待绑定起单独计时 90 秒。首次命中进程名的查询必须在第 90 秒前返回。未命中时，只有返回码为 1 且输出为空才允许重试。到期后不再重试。确认 PID 和启动时刻的第二次采样沿用原判据。缺失绑定、PID 被替换或重复启动都不能发布有效身份。
 - 空白实例在 `sys.boot_completed` 前停用 12 个包。停包结束时开机完成属性须仍为空。开机完成至少 15 秒后，依次恢复 documentsui、managedprovisioning、providers.calendar、settings 和 providers.contacts。待动画停止、系统用户确认 Launcher3 在前台（`cm17.desktop.focus=launcher`）且五个原进程身份一致，再依次启用 providers.media.module 和 photopicker。末包通过余量检查后再核对原进程，随后设置屏幕超时并唤醒。此时仍需等到 `cm17.desktop.focus=home` 才能确认进入桌面。
 - 启停命令须成功，并按用户 0 的清单精确回读包名。启用前再次确认该包仍停用。另 5 个包 inputmethod.latin、cellbroadcastreceiver、nfc、android.ext.services、keychain 在本实例保持停用。该配置不覆盖输入法、NFC、正式控制台交互或完整应用集。
 - 首批恢复限时 60 秒。两批的每次余量等待均限时 30 秒。每包前及每批末包后连续两次读取主 cgroup，间隔 1 秒，要求任务限额事件为零并至少剩余 32 个名额。联系人提供者启动前预留 50 个，依据是 I11r/s 触限时均观察到 acore 新增 18 个线程。启用前还会复查时限和余量。采样只能降低并发风险。整轮还要核对主辅 cgroup 的最终计数。

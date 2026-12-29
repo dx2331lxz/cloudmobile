@@ -322,11 +322,27 @@ cmd() {
             self.assertIsNone(record, "Unconfirmed identity was published")
         self.assertEqual(calls, ["zygote"] * len(samples))
 
+    def test_non_desktop_pidof_keeps_existing_retry_policy(self):
+        # Without an app binding, only a failed lookup checks the wait budget.
+        script = r"""
+remember "$PROCESS" "$LIMIT"
+test "$mock_seconds" -eq "$SLEEP_STEP"
+"""
+        for name, limit in (("zygote", 45), ("zygote64", 45), ("system_server", 60)):
+            for wake in (limit - 1, limit, limit + 1):
+                with self.subTest(process=name, wake=wake):
+                    result, calls, record = self.invoke(
+                        script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=name,
+                        PROCESS=name, LIMIT=str(limit), SLEEP_STEP=str(wake))
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(calls, [name] * 3)
+                    self.assertEqual(record, "241:8101\n")
+                    self.assertEqual(result.stdout, f"cm17-desktop identity {name} 241:8101\n")
+
     def test_desktop_pidof_shares_binding_deadline(self):
         # pidof runs in a subshell. A file lets it advance the parent's clock
         # before the lookup returns, without waiting for a host second to tick.
-        # Also handle the isolated clock used by the cross-second fixture.
-        self.helpers = re.sub(r"\$?\b(?:SECONDS|mock_seconds)\b", "$(<clock)", self.helpers)
+        self.helpers = re.sub(r"\$?\bmock_seconds\b", "$(<clock)", self.helpers)
         script = r"""
 server=601
 echo 0 >clock
@@ -351,6 +367,9 @@ remember "$APP" 90
             # Binding, retry wakeup, first successful response, expected pidof calls, success.
             for bind, retry, returned, count, ok in (
                     (0, None, 0, 2, True),
+                    (89, None, 89, 2, True),
+                    (89, None, 90, 1, False),
+                    (89, None, 91, 1, False),
                     (88, 89, 89, 3, True),
                     (89, 90, 90, 1, False),
                     (89, 91, 91, 1, False),
@@ -402,6 +421,15 @@ logcat() {
 }
 remember "$APP" 2
 """
+            # Only the simulated delay counts, even when the host clock ticks during a retry.
+            with self.subTest(app=name, retry_across_host_second=True):
+                result, calls, record = self.invoke(
+                    script, samples=(ABSENT, ORIGINAL, ORIGINAL), target=name, EVENTS=events, APP=name,
+                    START=start, DELAY="no", RC="0", CROSS_SECOND="yes")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, ["events", name, name, name])
+                self.assertEqual(record, "241:8101\n")
+
             # The second poll has a valid binding. Only simulated time counts against the budget.
             for step, cross_second, ok in ((1, "no", True), (1, "yes", True),
                                            (2, "no", False), (3, "no", False)):
