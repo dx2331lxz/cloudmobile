@@ -4,7 +4,10 @@ import struct
 import unittest
 import zlib
 
-from container17.desktop import evidence
+if __package__:
+    from .container17.desktop import evidence
+else:
+    from container17.desktop import evidence
 
 
 KMSG = """<6>init: ... started service 'zygote_secondary' has pid 204
