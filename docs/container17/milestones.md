@@ -13,7 +13,7 @@
 
 ## M1 首次可交互离线桌面
 
-M1-03 的[验收时序修复](progress.md#pr-12-验收时序修复)已随 [PR #12](https://github.com/dx2331lxz/cloudmobile/pull/12) 合并，[Issue #11](https://github.com/dx2331lxz/cloudmobile/issues/11) 已完成。累计完整冷启动 119 次、集成 109 次、分阶段 37 轮。[两项 P3 主机回归](progress.md#两项-p3-主机回归)没有新增启动。
+M1-03 的[验收时序修复](progress.md#pr-12-验收时序修复)已随 [PR #12](https://github.com/dx2331lxz/cloudmobile/pull/12) 合并，[Issue #11](https://github.com/dx2331lxz/cloudmobile/issues/11) 已完成。累计完整冷启动 119 次、集成 109 次、分阶段 37 轮。[两项 P3 主机回归](progress.md#两项-p3-主机回归)和[启动身份测试跨秒对照](progress.md#启动身份测试跨秒对照)均未新增启动。
 
 旧提交 `eefbb53` 的 [I13h 至 I13l](progress.md#i13h-至-i13l-连续五轮复核) 自测 5/5，167/167 次绑定、10 张截图和主辅零触限通过复核，最小任务余量 5，五轮资源已回收。当时累计完整 114、集成 104、分阶段 37。[首次独立复核](progress.md#pr-12-独立复核)发现资源计数和绑定检查两处误报，修复后从 [I13m](progress.md#i13m-起的同版验收) 重新累计五轮。
 
