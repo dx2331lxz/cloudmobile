@@ -1220,6 +1220,18 @@ macOS 新用例原先 28 个子例失败，首次调用直接查询进程名。�
 
 使用已核验的 r2 源码运行 `build/venv/bin/python tools/check.py --lint`，含 11 项 JVM 差分的 Python 测试共 335 项，332 项通过，原库差分、展开表和 EGL 完整构建因缺少私有输入跳过。格式和静态分析通过，Debug 与 sanitizers CTest 各 2/2。主机用例使用临时数据，未更改 Android 运行逻辑。
 
+## 启动身份测试跨秒对照
+
+2026-12-29 北京时间，[Issue #14](https://github.com/dx2331lxz/cloudmobile/issues/14)，基线 `61467ea`。macOS arm64，Bash 3.2.57，Python 3.11.9。仅使用合成事件和临时进程记录，临时目录已回收。未访问设备或启动容器，累计完整冷启动 119 次、集成 109 次、分阶段 37 轮。
+
+| 主机对照 | 结果 |
+|---|---|
+| SystemUI 延迟绑定，预算 2 秒 | 原单测普通运行通过。在内存副本的模拟等待前加入 1.05 秒真实等待，Bash 的 `SECONDS` 从 0 变为 1，模拟等待再加到 2。第二次查询取得绑定后退出 1，未调用 `pidof`。同秒对照写出 `241:8101` |
+| [启动测试](../../aosp/test_nas_boot.py)在模拟等待时额外推进 Bash 时钟 | 修复前 SystemUI 和 Launcher3 的跨秒子例均报 `AssertionError: 1 != 0`。让提取的函数和等待替身共用普通变量后，同秒与跨秒均查询两次身份并写出 `241:8101`。真实等待对照也通过 |
+| 第 2、3 个模拟秒取得绑定 | 两个应用均在查询进程前拒绝发布身份。在内存副本中将绑定截止条件放宽为 `-le`，两个到期子例检出错误。移除该条件，到期和超时共四个子例检出错误 |
+
+启动模块 12/12 通过。分批恢复替身已有 `unset SECONDS`，无需改动。锁定清单与 `build/venv/bin/python tools/check.py --lint` 通过。Python 335 项中 332 项通过（含 r2 JVM 对照 11 项），原库差分、展开表和 EGL 完整构建因缺少私有输入跳过。Debug 与 sanitizers CTest 各 2/2。[绑定后首次进程查询未命中的重试边界](blockers.md#2026-12-29-冷启动验收时序)另行跟踪。
+
 ## 桌面进程查询重试时限
 
 2026-12-29 北京时间，M1-03，[Issue #17](https://github.com/dx2331lxz/cloudmobile/issues/17)。在 macOS arm64、Bash 3.2.57 和 Python 3.11.9 上，用[主机测试](../../aosp/test_nas_boot.py)提取实际函数。每个应用从调用 `remember` 起算 90 秒，模拟事件、查询和等待共用临时时钟。基线 `61467ea` 的原有 12 项测试通过，新增用例在两个应用上共检出 8 次逾期发布。

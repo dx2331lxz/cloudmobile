@@ -15,8 +15,12 @@ ABSENT = (1, "", 0)
 
 STUBS = r"""
 state=state
-SECONDS=0
-sleep() { SECONDS=$((SECONDS + 1)); }
+mock_seconds=0
+sleep() {
+    # Model a host second rolling over without a real wait.
+    if [ "${CROSS_SECOND:-no}" = yes ]; then SECONDS=$((SECONDS + 1)); fi
+    mock_seconds=$((mock_seconds + ${SLEEP_STEP:-1}))
+}
 getprop() {
     printf '%s\n' "$*" >> calls
     printf '%s' "$REPLY"
@@ -51,6 +55,8 @@ class NasBootTests(unittest.TestCase):
         if len(functions) != 3:
             raise AssertionError("Expected prop, bound_pid and remember in boot.sh")
         cls.helpers = "\n".join(functions).replace("/proc/", "./proc/")
+        # Bash's SECONDS advances with wall time even when sleep is stubbed.
+        cls.helpers = re.sub(r"\bSECONDS\b", "mock_seconds", cls.helpers)
 
     def invoke(self, command, *, samples=(), target="zygote", **env):
         self.assertNotRegex(self.helpers, r"(?<!\.)/(proc|dev|sys)\b")
@@ -396,28 +402,36 @@ logcat() {
 }
 remember "$APP" 2
 """
+            # The second poll has a valid binding. Only simulated time counts against the budget.
+            for step, cross_second, ok in ((1, "no", True), (1, "yes", True),
+                                           (2, "no", False), (3, "no", False)):
+                with self.subTest(app=name, step=step, cross_second=cross_second):
+                    result, calls, record = self.invoke(
+                        script, samples=(ORIGINAL, ORIGINAL), target=name, EVENTS=events, APP=name,
+                        START=start, DELAY="yes", RC="0", SLEEP_STEP=str(step), CROSS_SECOND=cross_second)
+                    self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+                    self.assertEqual(calls, ["events", "events"] + ([name, name] if ok else []))
+                    self.assertEqual(record, "241:8101\n" if ok else None)
+
             replaced = (0, "622", 9275)
-            for lines, samples, delay, rc, ok in (
-                    (events, (ORIGINAL, ORIGINAL), "yes", "0", True),
-                    (events, (ABSENT, ORIGINAL, ORIGINAL), "no", "0", True),
-                    (events, (replaced,), "no", "0", False),
-                    (events, (ORIGINAL, ABSENT), "no", "0", False),
-                    (events, (), "no", "1", False), (start, (), "no", "0", False),
-                    (bound, (), "no", "0", False), (bound + "\n" + start, (), "no", "0", False),
-                    (events.replace("601 ", "602 "), (), "no", "0", False),
-                    (events.replace("[0,", "[1,"), (), "no", "0", False),
-                    (events.replace(name, name + ".other"), (), "no", "0", False),
-                    (events + "\n" + start, (), "no", "0", False),
-                    (events + "\n" + bound, (), "no", "0", False),
-                    (start + "\n" + bound.replace("241", "242"), (), "no", "0", False)):
+            for lines, samples, rc, ok in (
+                    (events, (ABSENT, ORIGINAL, ORIGINAL), "0", True),
+                    (events, (replaced,), "0", False),
+                    (events, (ORIGINAL, ABSENT), "0", False),
+                    (events, (), "1", False), (start, (), "0", False),
+                    (bound, (), "0", False), (bound + "\n" + start, (), "0", False),
+                    (events.replace("601 ", "602 "), (), "0", False),
+                    (events.replace("[0,", "[1,"), (), "0", False),
+                    (events.replace(name, name + ".other"), (), "0", False),
+                    (events + "\n" + start, (), "0", False),
+                    (events + "\n" + bound, (), "0", False),
+                    (start + "\n" + bound.replace("241", "242"), (), "0", False)):
                 with self.subTest(app=name, lines=lines, samples=samples, rc=rc):
                     result, calls, record = self.invoke(script, samples=samples, target=name,
-                                                        EVENTS=lines, APP=name, START=start, DELAY=delay, RC=rc)
+                                                        EVENTS=lines, APP=name, START=start, DELAY="no", RC=rc)
                     self.assertEqual(result.returncode == 0, ok, result.stderr)
                     self.assertEqual(record, "241:8101\n" if ok else None)
                     self.assertEqual(calls[0], "events")
-                    if delay == "yes":
-                        self.assertEqual(calls, ["events", "events", name, name])
                     if not samples:
                         self.assertNotIn(name, calls)
 
